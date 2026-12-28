@@ -1,17 +1,70 @@
 /**
- * Mode menu (Story / Duel) and the story chain: directed cutscenes (CutscenePlayer) over the live
- * rooftop, then three fights. Story save/state machine lives here; shot data is in shots.ts.
+ * Mode menu (Story / Duel), the story state machine and its save (localStorage, versioned),
+ * and the cutscene/fight order from docs/01-STORY.md:
+ *   C00 C01 → Jinpachi → C02 → C03 → Kagemaru → C04 → C05 → Masatora (C06 between phases,
+ *   C07 choice: SPARE → C08A, END → finisher → C08B).
+ * Seen scenes are remembered and skipped on replay; progress saves after each boss and clears
+ * at the ending. Shot data is in shots.ts, playback in cutscene.ts.
  */
 import type { Game } from "../game/Game";
-import { CutscenePlayer } from "./cutscene";
+import { CutscenePlayer, type ChoiceOption } from "./cutscene";
 import { JINPACHI, KAGEMARU, MASATORA, type BossProfile } from "./profiles";
 
-const CHAPTERS: { before: string[]; boss: BossProfile; after: string[] }[] = [
+interface Chapter {
+  before: string[];
+  boss: BossProfile;
+  /** Scenes after the boss is beaten (absent for the final chapter, handled by the choice). */
+  after?: string[];
+}
+
+const CHAPTERS: Chapter[] = [
   { before: ["C00", "C01"], boss: JINPACHI, after: ["C02"] },
   { before: ["C03"], boss: KAGEMARU, after: ["C04"] },
-  { before: ["C05"], boss: MASATORA, after: ["C07"] },
+  { before: ["C05"], boss: MASATORA },
 ];
-const KEY = "ten-winters.chapter";
+
+const SCENE_IDS = ["C00", "C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08A", "C08B"];
+const KNOWN_SCENES = new Set(SCENE_IDS);
+const SAVE_KEY = "ten-winters.story";
+const LEGACY_KEY = "ten-winters.chapter";
+const SAVE_VERSION = 1;
+
+interface SaveData {
+  version: number;
+  chapter: number;
+  seen: string[];
+}
+
+/** Read and validate the save (versioned JSON; falls back to the old chapter number once). */
+function readSave(): SaveData | null {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw !== null) {
+      const o = JSON.parse(raw) as Partial<SaveData> | null;
+      if (
+        !o ||
+        o.version !== SAVE_VERSION ||
+        !Number.isInteger(o.chapter) ||
+        (o.chapter as number) < 0 ||
+        (o.chapter as number) >= CHAPTERS.length ||
+        !Array.isArray(o.seen)
+      )
+        return null;
+      const seen = o.seen.filter((s): s is string => typeof s === "string" && KNOWN_SCENES.has(s));
+      return { version: SAVE_VERSION, chapter: o.chapter as number, seen };
+    }
+    const legacy = localStorage.getItem(LEGACY_KEY);
+    if (legacy !== null) {
+      const n = Number(legacy);
+      if (Number.isInteger(n) && n >= 0 && n < CHAPTERS.length) {
+        return { version: SAVE_VERSION, chapter: n, seen: [] };
+      }
+    }
+  } catch {
+    /* storage blocked or corrupt: start fresh */
+  }
+  return null;
+}
 
 const CSS = `
 #home{position:fixed;left:6vw;bottom:8vh;z-index:40;display:none;flex-direction:column;align-items:flex-start;gap:4px;font-family:Georgia,serif}
@@ -34,23 +87,88 @@ export function mountStory(game: Game, settings: { open(): void }): void {
 
   const cutscene = new CutscenePlayer(game);
 
-  const saved = () => {
-    const n = Number(localStorage.getItem(KEY));
-    return Number.isInteger(n) && n > 0 && n < CHAPTERS.length ? n : 0;
+  let chapter = -1; // -1 = not in the story
+  let seen = new Set<string>();
+
+  const persist = () => {
+    if (chapter < 0) return;
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ version: SAVE_VERSION, chapter, seen: [...seen] } satisfies SaveData));
+      localStorage.removeItem(LEGACY_KEY);
+    } catch {
+      /* storage unavailable: play continues without saving */
+    }
   };
 
-  let chapter = -1; // -1 = not in the story
+  const clearSave = () => {
+    try {
+      localStorage.removeItem(SAVE_KEY);
+      localStorage.removeItem(LEGACY_KEY);
+    } catch {
+      /* ignore */
+    }
+  };
 
-  /** Play the given scenes, then continue. */
-  const play = (ids: string[], done: () => void) => {
+  const markSeen = (ids: string[]) => {
+    for (const id of ids) seen.add(id);
+    persist();
+  };
+
+  /** Play the unseen scenes among ids, marking them seen when done, then continue. */
+  const play = (ids: string[], done: () => void, opts: Parameters<CutscenePlayer["play"]>[2] = {}) => {
     hideMenu();
-    cutscene.play(ids, done);
+    const todo = ids.filter((id) => !seen.has(id));
+    if (!todo.length && !opts.choice) {
+      done();
+      return;
+    }
+    cutscene.play(todo, () => {
+      markSeen(todo);
+      done();
+    }, opts);
   };
 
   const startChapter = (n: number) => {
     chapter = n;
-    localStorage.setItem(KEY, String(n));
-    play(CHAPTERS[n].before, () => game.beginStoryFight(CHAPTERS[n].boss));
+    persist();
+    const before = CHAPTERS[n].before.filter((id) => !seen.has(id));
+    const enter = () => game.beginStoryFight(CHAPTERS[n].boss);
+    if (!before.length) {
+      hideMenu();
+      enter();
+      return;
+    }
+    play(before, enter);
+  };
+
+  /** The final choice after Masatora's second deathblow (C07): SPARE → C08A, END → finisher → C08B. */
+  const startFinalChoice = () => {
+    const options: ChoiceOption[] = [
+      { id: "spare", label: "Spare" },
+      { id: "end", label: "End" },
+    ];
+    const run = () =>
+      play(["C07"], () => {}, {
+        choice: {
+          options,
+          onPick: (id) => {
+            if (id === "spare") {
+              play(["C08A"], finishStory);
+            } else {
+              // END: the existing finisher, then C08B after the victory prompt (onStoryVictory).
+              game.startFinisher();
+            }
+          },
+        },
+      });
+    run();
+  };
+
+  const finishStory = () => {
+    chapter = -1;
+    seen = new Set<string>();
+    clearSave();
+    showMenu();
   };
 
   let pick = 0;
@@ -68,16 +186,18 @@ export function mountStory(game: Game, settings: { open(): void }): void {
   };
   const showMenu = () => {
     chapter = -1;
+    hideMenu();
     game.showHome();
-    const n = saved();
+    const save = readSave();
     const item = (a: string, name: string, about: string) => `<button data-a="${a}">${name}<small>${about}</small></button>`;
     menu.innerHTML =
-      (n ? item("continue", "Continue", `Story, chapter ${n + 1}`) : "") +
+      (save ? item("continue", "Continue", `Chapter ${save.chapter + 1} of ${CHAPTERS.length}`) : "") +
       item("story", "Story Mode", "Three bosses, one gate") +
       item("duel", "Duel Mode", "Face the general") +
       item("settings", "Settings", "Graphics, sound, controls");
     menu.classList.add("open");
     document.body.classList.add("home");
+    pick = 0;
     highlight(0);
   };
 
@@ -86,8 +206,23 @@ export function mountStory(game: Game, settings: { open(): void }): void {
     game.audio.start(); // the menu swallows the keys that would otherwise start sound
     if (a === "settings") return settings.open();
     hideMenu();
-    if (a === "duel") game.startDuel();
-    else startChapter(a === "continue" ? saved() : 0);
+    if (a === "duel") {
+      chapter = -1;
+      game.startDuel();
+    } else if (a === "continue") {
+      const save = readSave();
+      if (!save) {
+        seen = new Set<string>();
+        startChapter(0);
+      } else {
+        seen = new Set<string>(save.seen);
+        startChapter(save.chapter);
+      }
+    } else {
+      // New story: fresh seen set.
+      seen = new Set<string>();
+      startChapter(0);
+    }
   };
   menu.addEventListener("click", (e) => choose((e.target as HTMLElement).closest("button")?.dataset.a));
   menu.addEventListener("mouseover", (e) => {
@@ -97,8 +232,9 @@ export function mountStory(game: Game, settings: { open(): void }): void {
 
   window.addEventListener("blur", () => cutscene.setSkipHeld(false));
 
-  // Capture phase. In a cutscene the game sees nothing; the skip keys are tracked here. On the
-  // home screen only the menu keys are taken, so A / D and 1-3 still choose the difficulty.
+  // Capture phase. In a cutscene the game sees nothing; the skip keys are tracked here (and the
+  // choice buttons take the arrows + Enter/Space). On the home screen only the menu keys are
+  // taken, so A / D and 1-3 still choose the difficulty.
   for (const type of ["keydown", "keyup", "mousedown", "mouseup"] as const)
     window.addEventListener(
       type,
@@ -106,7 +242,18 @@ export function mountStory(game: Game, settings: { open(): void }): void {
         const k = e as KeyboardEvent;
         if (cutscene.active) {
           e.stopPropagation();
-          if (type === "keydown" || type === "keyup") {
+          if (cutscene.asking) {
+            if (type === "keydown") {
+              const left = k.code === "ArrowLeft" || k.code === "ArrowUp" || k.code === "KeyA";
+              const right = k.code === "ArrowRight" || k.code === "ArrowDown" || k.code === "KeyD";
+              const ok = k.code === "Enter" || k.code === "Space";
+              if (!left && !right && !ok) return;
+              e.preventDefault();
+              if (left) cutscene.moveChoice(-1);
+              else if (right) cutscene.moveChoice(1);
+              else if (!k.repeat) cutscene.confirmChoice();
+            }
+          } else if (type === "keydown" || type === "keyup") {
             if (k.code === "Space" || k.code === "Enter") {
               e.preventDefault();
               cutscene.setSkipHeld(type === "keydown");
@@ -125,14 +272,41 @@ export function mountStory(game: Game, settings: { open(): void }): void {
       true,
     );
 
+  // C06: Masatora's phase-change scene after the first deathblow. A soft cutscene keeps the
+  // fight's vitals; resumeSecondPhase() puts him into phase 2 with one marker left.
+  game.onDeathblowEnd = () => {
+    if (chapter !== 2) return false;
+    const resume = () => game.resumeSecondPhase();
+    if (seen.has("C06")) {
+      resume();
+      return true;
+    }
+    play(["C06"], resume, { soft: true });
+    return true;
+  };
+
+  // C07: the second deathblow opens the choice instead of the automatic finisher.
+  game.onFinalBlow = () => {
+    if (chapter !== 2) return false;
+    startFinalChoice();
+    return true;
+  };
+
   game.onStoryVictory = () => {
     if (chapter < 0) return false;
     const n = chapter;
-    play(CHAPTERS[n].after, () => {
-      if (n + 1 < CHAPTERS.length) return startChapter(n + 1);
-      localStorage.removeItem(KEY);
-      showMenu();
-    });
+    if (n === CHAPTERS.length - 1) {
+      // END of the final fight: the finisher played; now C08B and back to the title.
+      play(["C08B"], finishStory);
+      return true;
+    }
+    // Boss beaten: progress is saved straight away (the next chapter).
+    chapter = n + 1;
+    persist();
+    const after = CHAPTERS[n].after ?? [];
+    const goNext = () => startChapter(n + 1);
+    if (after.some((id) => !seen.has(id))) play(after, goNext);
+    else goNext();
     return true;
   };
   game.onLeaveFight = showMenu;

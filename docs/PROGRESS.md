@@ -24,3 +24,17 @@ One entry per plan step in `docs/05-PLAN.md`. Agent name is the model that did t
   - `tools/combat.mjs`: `ALL PASS (19)`.
   - `tools/mech.mjs`: `ALL PASS`.
 - **Not run:** real phone/touch (not part of this step); full playthrough of every scene C00–C08B was not watched end-to-end (C01 checked in browser; all scene data typechecks).
+
+## Step 3: Story state machine and save
+- **Agent:** DeepSeek 4.1 Flash 12-14
+- **Done:**
+  - `src/story/story.ts`: versioned save in `localStorage` (`ten-winters.story`, `{ version: 1, chapter, seen }`) with defensive validation and one-time migration from the old `ten-winters.chapter` key. Scene/boss order from `docs/01-STORY.md`: C00 C01 → Jinpachi → C02 → C03 → Kagemaru → C04 → C05 → Masatora; progress saves at chapter start, when each boss is beaten (next chapter), and when a scene is marked seen; save clears at either ending. Seen scenes are filtered out on replay/chapter restart; retry after defeat restarts the fight directly. Continue shows the saved chapter even for chapter 1.
+  - `src/game/Game.ts`: story hooks `onDeathblowEnd` (C06 between Masatora's phases) and `onFinalBlow` (second deathblow opens C07 instead of the automatic finisher); `beginCutscene(reset = false)` for mid-fight scenes (keeps combat vitals, hides HUD, frees cursor); `resumeSecondPhase()` restores phase-2 fight (one marker, full health via `rise()`, camera/HUD/taiko/pointer lock); cutscene-on now bypasses the state switch so soft scenes work over a live fight.
+  - `src/story/cutscene.ts`: `PlayOptions` (`soft`, `choice`) and an on-frame choice overlay for C07 with SPARE / END buttons, mouse click and arrow/WASD + Enter/Space; skip is ignored while choosing. Optional choice also works with no shots (scene already seen).
+  - Final fight: C06 plays in-engine after the first deathblow (soft scene, player health/gourds preserved) then Masatora rises into phase 2; C07 plays after the second deathblow, SPARE plays C08A then returns to the menu, END plays the existing finisher then C08B on the victory prompt, and both endings clear the save.
+- **Checked:**
+  - `npm run build` passed.
+  - Browser checks against `npm run preview` (port 5410, headless Chromium, real GPU): fresh Story Mode saves `{version:1,chapter:0,seen:[C00,C01]}`; beating Jinpachi saves chapter 1 and plays C02, then C03 → Kagemaru; reload shows "Continue / Chapter 2 of 3" and resumes the Kagemaru fight without replaying C03; legacy `ten-winters.chapter = "2"` migrates to the v1 save and plays C05; C06 opens as a soft scene after the first deathblow with HUD hidden and pointer lock free, keeps player health 37 / gourd 1, then resumes fight phase 2 with full boss health and 1 marker; a seen C06 is skipped on retry and phase 2 starts immediately; second deathblow opens C07 with Spare/End buttons; SPARE plays C08A and clears the save back to the menu; END via ArrowRight+Enter plays the finisher, reaches victory, plays C08B and clears the save; zero console/page errors.
+  - `tools/combat.mjs`: `ALL PASS (19)`.
+  - `tools/mech.mjs`: `ALL PASS`.
+- **Not run:** real phone/touch (not part of this step); a full human playthrough of all three bosses from start to finish (phases and endings verified through scripted browser checks); boss-specific data/arena/body changes and Kagemaru's 50% move are Step 4, not yet done.

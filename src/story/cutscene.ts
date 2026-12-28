@@ -21,6 +21,18 @@ const LINES = new Map<string, LineData>((dialogue as LineData[]).map((l) => [l.i
 const SKIP_HOLD = 0.6;
 const LINE_GAP = 0.2;
 
+export interface ChoiceOption {
+  id: string;
+  label: string;
+}
+
+export interface PlayOptions {
+  /** Mid-fight scene: keep combat state and vitals; the caller resumes the fight. */
+  soft?: boolean;
+  /** After the last shot, hold the frame and ask the player to pick one of these. */
+  choice?: { options: ChoiceOption[]; onPick: (id: string) => void };
+}
+
 /** Reading-time estimate when no voice file is present (seconds). */
 function estimate(text: string): number {
   const words = text.trim().split(/\s+/).filter(Boolean).length;
@@ -44,6 +56,10 @@ const CSS = `
 #scene .text{font-size:clamp(17px,2.5vw,27px);line-height:1.35;text-shadow:0 2px 8px #000,0 0 16px #000}
 #scene .skip{position:absolute;right:3vw;bottom:2.2vh;font-size:12px;letter-spacing:.14em;color:#bdb3a6;opacity:.6;text-align:right}
 #scene .skip i{display:block;height:2px;width:0%;margin-top:4px;margin-left:auto;background:#c0261a}
+#scene .choice{position:absolute;left:50%;bottom:15vh;transform:translateX(-50%);display:none;gap:2.4vw;pointer-events:auto}
+#scene .choice.on{display:flex}
+#scene .choice button{min-width:min(190px,36vw);padding:12px 26px;background:rgba(8,8,10,.55);border:0;border-bottom:2px solid transparent;color:#cfc5b8;font:clamp(17px,2.4vw,25px) Georgia,serif;letter-spacing:.28em;text-transform:uppercase;text-shadow:0 2px 6px #000;cursor:pointer;transition:color .15s,background .15s,border-color .15s}
+#scene .choice button.on{color:#fff;border-bottom-color:#c0261a;background:rgba(120,20,14,.45)}
 `;
 
 export class CutscenePlayer {
@@ -55,6 +71,7 @@ export class CutscenePlayer {
   private readonly textEl: HTMLDivElement;
   private readonly skipEl: HTMLDivElement;
   private readonly skipFill: HTMLElement;
+  private readonly choiceEl: HTMLDivElement;
 
   private playing = false;
   private shots: ShotSpec[] = [];
@@ -70,6 +87,9 @@ export class CutscenePlayer {
   private skipHeld = false;
   private skipT = 0;
   private done: (() => void) | null = null;
+  private choiceSpec: { options: ChoiceOption[]; onPick: (id: string) => void } | null = null;
+  private choosing = false;
+  private pick = 0;
 
   constructor(private readonly game: Game) {
     const style = document.createElement("style");
@@ -81,6 +101,7 @@ export class CutscenePlayer {
       '<div class="bar top"></div><div class="bar bottom"></div><div class="black"></div>' +
       '<div class="titlecard"></div>' +
       '<div class="sub empty"><div class="who"></div><div class="text"></div></div>' +
+      '<div class="choice"></div>' +
       '<div class="skip">Hold Space / Enter to skip<i></i></div>';
     document.body.append(el);
     this.root = el;
@@ -91,36 +112,51 @@ export class CutscenePlayer {
     this.textEl = el.querySelector(".text") as HTMLDivElement;
     this.skipEl = el.querySelector(".skip") as HTMLDivElement;
     this.skipFill = this.skipEl.querySelector("i") as HTMLElement;
+    this.choiceEl = el.querySelector(".choice") as HTMLDivElement;
+    this.choiceEl.addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement).closest("button");
+      if (b) this.pickChoice(b.dataset.id);
+    });
   }
 
   get active(): boolean {
     return this.playing;
   }
 
-  /** Play every shot of the given scenes in order, then call done. */
-  play(sceneIds: string[], done: () => void): void {
+  /** The cutscene is holding its last frame and waiting for a choice button. */
+  get asking(): boolean {
+    return this.choosing;
+  }
+
+  /** Play every shot of the given scenes in order, then call done (or offer a choice). */
+  play(sceneIds: string[], done: () => void, options: PlayOptions = {}): void {
     const shots = shotsForScenes(sceneIds);
-    if (!shots.length) {
+    if (!shots.length && !options.choice) {
       done();
       return;
     }
     this.shots = shots;
     this.done = done;
+    this.choiceSpec = options.choice ?? null;
+    this.choosing = false;
     this.playing = true;
     this.shotI = -1;
     this.skipHeld = false;
     this.skipT = 0;
     this.skipFill.style.width = "0%";
-    this.game.beginCutscene();
+    this.choiceEl.classList.remove("on");
+    this.choiceEl.innerHTML = "";
+    this.game.beginCutscene(!options.soft);
     this.game.onCutsceneTick = (dt) => this.tick(dt);
     this.game.audio.cutscene(true);
     this.root.classList.add("open");
-    this.nextLine(false);
+    if (shots.length) this.nextLine(false);
+    else this.showChoice();
   }
 
-  /** Space / Enter held state while a scene is on screen. */
+  /** Space / Enter held state while a scene is on screen (ignored while asking). */
   setSkipHeld(held: boolean): void {
-    if (!this.playing) return;
+    if (!this.playing || this.choosing) return;
     this.skipHeld = held;
     if (!held) {
       this.skipT = 0;
@@ -128,13 +164,31 @@ export class CutscenePlayer {
     }
   }
 
+  /** Keyboard choice: ArrowLeft/Up = -1, ArrowRight/Down = +1. */
+  moveChoice(dir: number): void {
+    if (!this.choosing || !this.choiceSpec) return;
+    const n = this.choiceSpec.options.length;
+    const next = (this.pick + dir + n) % n;
+    if (next === this.pick) return;
+    this.pick = next;
+    this.paintChoice();
+    this.game.audio.uiSelect();
+  }
+
+  /** Keyboard choice: Enter / Space picks the highlighted button. */
+  confirmChoice(): void {
+    if (!this.choosing || !this.choiceSpec) return;
+    this.pickChoice(this.choiceSpec.options[this.pick]?.id);
+  }
+
   private tick(dt: number): void {
     if (!this.playing) return;
+    if (this.choosing || this.phase === "idle") return;
     if (this.skipHeld) {
       this.skipT += dt;
       this.skipFill.style.width = `${Math.min(100, (this.skipT / SKIP_HOLD) * 100)}%`;
       if (this.skipT >= SKIP_HOLD) {
-        this.finish(true);
+        this.complete(true);
         return;
       }
     }
@@ -169,7 +223,7 @@ export class CutscenePlayer {
     void skipped;
     this.shotI++;
     if (this.shotI >= this.shots.length) {
-      this.finish(false);
+      this.complete(false);
       return;
     }
     this.shot = this.shots[this.shotI];
@@ -230,16 +284,67 @@ export class CutscenePlayer {
     this.textEl.textContent = "";
   }
 
+  /** Scene finished: offer the choice on the held frame, or finish the cutscene. */
+  private complete(skipped: boolean): void {
+    if (this.choiceSpec) this.showChoice();
+    else this.finish(skipped);
+  }
+
+  /** Hold the last frame and show the choice buttons. */
+  private showChoice(): void {
+    const spec = this.choiceSpec;
+    if (!spec) {
+      this.finish(false);
+      return;
+    }
+    this.choosing = true;
+    this.phase = "idle";
+    this.voiceToken++;
+    this.skipHeld = false;
+    this.skipT = 0;
+    this.skipFill.style.width = "0%";
+    this.game.audio.stopLine();
+    this.clearSub();
+    this.blackEl.classList.remove("on");
+    this.titleEl.classList.remove("on");
+    this.skipEl.style.visibility = "hidden";
+    this.pick = 0;
+    this.choiceEl.innerHTML = spec.options.map((o) => `<button data-id="${o.id}">${o.label}</button>`).join("");
+    this.choiceEl.classList.add("on");
+    this.paintChoice();
+  }
+
+  private paintChoice(): void {
+    [...this.choiceEl.children].forEach((el, i) => el.classList.toggle("on", i === this.pick));
+  }
+
+  private pickChoice(id: string | undefined): void {
+    const spec = this.choiceSpec;
+    if (!this.choosing || !spec || !id) return;
+    this.choiceSpec = null;
+    this.choosing = false;
+    this.choiceEl.classList.remove("on");
+    this.choiceEl.innerHTML = "";
+    this.game.audio.uiStart();
+    this.finish(false);
+    spec.onPick(id);
+  }
+
   private finish(skipped: boolean): void {
     void skipped;
     if (!this.playing) return;
     this.playing = false;
+    this.choosing = false;
+    this.choiceSpec = null;
     this.phase = "idle";
     this.shot = null;
     this.voiceToken++;
     this.skipHeld = false;
     this.skipT = 0;
     this.skipFill.style.width = "0%";
+    this.skipEl.style.visibility = "";
+    this.choiceEl.classList.remove("on");
+    this.choiceEl.innerHTML = "";
     this.game.audio.stopLine();
     this.game.audio.setDuck(1);
     this.game.audio.cutscene(false);

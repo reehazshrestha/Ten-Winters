@@ -521,14 +521,28 @@ export class Game {
   private profile: BossProfile | null = null;
   onStoryVictory: (() => boolean) | null = null;
   onLeaveFight: (() => void) | null = null;
+  /** Story hooks: take over the end of a first deathblow (C06) and the final blow (C07 choice). */
+  onDeathblowEnd: (() => boolean) | null = null;
+  onFinalBlow: (() => boolean) | null = null;
 
   /** Story cutscene staging: combat updates are frozen and the cutscene clock advances instead. */
   cutsceneOn = false;
   onCutsceneTick: ((dt: number) => void) | null = null;
 
-  /** Enter a cutscene over the rooftop (combat frozen, actors staged per shot). */
-  beginCutscene(): void {
-    this.holdForStory();
+  /**
+   * Enter a cutscene over the rooftop (combat frozen, actors staged per shot). A chapter-boundary
+   * scene resets the actors; a mid-fight scene (`reset = false`) keeps their state and vitals,
+   * hides the HUD and frees the cursor for the choice buttons.
+   */
+  beginCutscene(reset = true): void {
+    if (reset) this.holdForStory();
+    else {
+      this.hud.showFight(false);
+      this.hud.hideEnd();
+      this.input.lockable = false;
+      document.body.classList.remove("fighting");
+      this.input.releaseLock();
+    }
     this.cutsceneOn = true;
     this.onCutsceneTick = null;
     this.stats.victory = false;
@@ -702,12 +716,11 @@ export class Game {
     const p = this.player;
     const b = this.boss;
     const prompt = this.input.takePrompt();
-    switch (this.state) {
+    if (this.cutsceneOn) {
+      // Cutscene on screen: only its own clock advances, whatever fight state is underneath.
+      this.onCutsceneTick?.(dt);
+    } else switch (this.state) {
       case "title":
-        if (this.cutsceneOn) {
-          this.onCutsceneTick?.(dt);
-          break;
-        }
         b.update(g, p.pos, true);
         p.update(g, null, this.cam.moveYaw, b.pos, true);
         if (prompt) this.beginIntro();
@@ -747,7 +760,7 @@ export class Game {
     p.step(g, this.wind, this.gameTime);
     b.step(g, this.wind, this.gameTime);
     this.auras(g);
-    if (this.state === "fight") this.contacts();
+    if (this.state === "fight" && !this.cutsceneOn) this.contacts();
     this.fx.updateGame(g);
     this.drainEvents();
   }
@@ -772,7 +785,7 @@ export class Game {
       const pt = inp.peekPressTime("attack");
       if (pt !== undefined && this.gameTime - pt < 0.6 && inp.consume("attack", 0.6)) {
         if (b.markers > 1) this.startDeathblow();
-        else this.startFinisher();
+        else if (!this.onFinalBlow?.()) this.startFinisher();
         return;
       }
     }
@@ -1497,6 +1510,8 @@ export class Game {
       this.withdrawFx();
     }
     if (t >= tl.end) {
+      // Story can stage the phase-change scene here; if it does, it resumes the fight itself.
+      if (b.markers > 0 && this.onDeathblowEnd?.()) return;
       // Back to the fight while he kneels; he rises a beat later (fight() calls rise()).
       this.go("fight");
       p.enter("move");
@@ -1507,6 +1522,28 @@ export class Game {
       this.audio.setDuck(1);
       this.hud.showFight(true);
     }
+  }
+
+  /** Resume the fight after the phase-change scene: he rises into phase 2 with one marker left. */
+  resumeSecondPhase(): void {
+    const p = this.player;
+    const b = this.boss;
+    this.endCutscene();
+    b.passive = false;
+    this.go("fight");
+    this.input.requestLock();
+    p.enter("move");
+    p.setClip("idle", 0.2);
+    p.vel.set(0, 0, 0);
+    p.vy = 0;
+    this.cam.setMode(this.locked ? "lock" : "free");
+    this.barsTarget = 0;
+    this.desatTarget = 0;
+    this.audio.setDuck(1);
+    this.audio.setTaiko(true);
+    this.hud.showFight(true);
+    b.markers = 1;
+    b.rise();
   }
 
   startFinisher(): void {
