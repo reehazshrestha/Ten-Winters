@@ -7,8 +7,9 @@
 import * as THREE from "three";
 import { clamp, damp, lerp, smooth } from "../core/math";
 import { ARENA_HALF, RIDGE_Z } from "../world/Arena";
+import type { ShotCamera } from "../story/shots";
 
-export type CamMode = "title" | "intro" | "lock" | "free" | "finisher" | "death" | "victory";
+export type CamMode = "title" | "intro" | "lock" | "free" | "finisher" | "death" | "victory" | "shot";
 
 /** Where the keep stands on the horizon (the title shot looks at it). */
 const KEEP_X = -3.5;
@@ -40,6 +41,17 @@ export class CameraRig {
   private wideCut = false;
   /** Test harness: fixed camera. */
   override: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
+  /** Cutscene shot: hard cut to `from`, then push/tilt to `to` over `dur` seconds. */
+  private shot: {
+    from: THREE.Vector3;
+    to: THREE.Vector3;
+    lookFrom: THREE.Vector3;
+    lookTo: THREE.Vector3;
+    fovFrom: number;
+    fovTo: number;
+    dur: number;
+  } | null = null;
+  private shotFov = 52;
 
   constructor(readonly cam: THREE.PerspectiveCamera) {}
 
@@ -55,6 +67,33 @@ export class CameraRig {
 
   /** Where the intro swoop ends: the mouse camera, or locked on. */
   afterIntro: "lock" | "free" = "lock";
+
+  /** Start a cutscene shot: hard cut to the start framing, then ease to the end over `dur`. */
+  setShot(s: ShotCamera, dur: number): void {
+    const fovFrom = s.fovFrom ?? this.baseFov;
+    const fovTo = s.fovTo ?? fovFrom;
+    this.shot = {
+      from: new THREE.Vector3(s.from[0], s.from[1], s.from[2]),
+      to: new THREE.Vector3(s.to[0], s.to[1], s.to[2]),
+      lookFrom: new THREE.Vector3(s.lookFrom[0], s.lookFrom[1], s.lookFrom[2]),
+      lookTo: new THREE.Vector3(s.lookTo[0], s.lookTo[1], s.lookTo[2]),
+      fovFrom,
+      fovTo,
+      dur: Math.max(0.1, dur),
+    };
+    this.mode = "shot";
+    this.modeT = 0;
+    this.introCut = false;
+    this.swap = false;
+    this.wideT = 0;
+    this.wideCut = false;
+    this.holdT = 0;
+    this.trauma = 0;
+    this.fovPunch = 0;
+    this.shotFov = fovFrom;
+    this.pos.copy(this.shot.from);
+    this.look.copy(this.shot.lookFrom);
+  }
 
   /** 0..1 from the settings menu. */
   shakeScale = 1;
@@ -213,6 +252,14 @@ export class CameraRig {
       L.y += 0.4;
       rate = 1.5;
       lookRate = 2;
+    } else if (this.mode === "shot" && this.shot) {
+      const s = this.shot;
+      const u = smooth(clamp(this.modeT / s.dur, 0, 1));
+      P.lerpVectors(s.from, s.to, u);
+      L.lerpVectors(s.lookFrom, s.lookTo, u);
+      this.shotFov = lerp(s.fovFrom, s.fovTo, u);
+      rate = 1000;
+      lookRate = 1000;
     }
 
     if (this.swap) {
@@ -238,7 +285,7 @@ export class CameraRig {
       rate = lookRate = 1000;
     }
     // Stay inside the rooftop (never behind the ridge or out over the eaves).
-    if (this.mode !== "title" && this.mode !== "victory" && !this.override) {
+    if (this.mode !== "title" && this.mode !== "victory" && this.mode !== "shot" && !this.override) {
       P.x = clamp(P.x, -ARENA_HALF - 2.2, ARENA_HALF + 2.2);
       P.z = clamp(P.z, RIDGE_Z + 0.9, ARENA_HALF + 2.2);
       P.y = Math.max(P.y, 0.45);
@@ -257,7 +304,7 @@ export class CameraRig {
     this.cam.position.z += n(41, 3) * s * 0.22;
     this.cam.lookAt(this.look);
     this.cam.rotateZ(n(37, 4) * s * 0.06);
-    const fov = this.baseFov - this.fovPunch * 6;
+    const fov = (this.mode === "shot" ? this.shotFov : this.baseFov) - this.fovPunch * 6;
     if (Math.abs(this.cam.fov - fov) > 0.01) {
       this.cam.fov = fov;
       this.cam.updateProjectionMatrix();

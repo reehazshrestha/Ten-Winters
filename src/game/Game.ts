@@ -26,6 +26,7 @@
  */
 import type { Settings } from "../ui/settings";
 import type { BossProfile } from "../story/profiles";
+import type { ShotSpec } from "../story/shots";
 import * as THREE from "three";
 import { GameAudio } from "../audio/Audio";
 import { cueOf, type Timeline } from "../chars/animEvents";
@@ -521,6 +522,65 @@ export class Game {
   onStoryVictory: (() => boolean) | null = null;
   onLeaveFight: (() => void) | null = null;
 
+  /** Story cutscene staging: combat updates are frozen and the cutscene clock advances instead. */
+  cutsceneOn = false;
+  onCutsceneTick: ((dt: number) => void) | null = null;
+
+  /** Enter a cutscene over the rooftop (combat frozen, actors staged per shot). */
+  beginCutscene(): void {
+    this.holdForStory();
+    this.cutsceneOn = true;
+    this.onCutsceneTick = null;
+    this.stats.victory = false;
+    this.player.events.length = 0;
+    this.boss.events.length = 0;
+  }
+
+  /** Leave cutscene staging: actors visible again; the caller decides the next camera/state. */
+  endCutscene(): void {
+    this.cutsceneOn = false;
+    this.onCutsceneTick = null;
+    this.playerBody.setVisible(true);
+    this.bossBody.setVisible(true);
+  }
+
+  /** Place the actors and drive the camera for one cutscene shot. */
+  stageCutsceneShot(shot: ShotSpec, camDur: number): void {
+    const p = this.player;
+    const b = this.boss;
+    this.playerBody.setVisible(!shot.hidePlayer);
+    this.bossBody.setVisible(!shot.hideBoss);
+    if (shot.player) {
+      p.pos.set(shot.player.at[0], 0, shot.player.at[1]);
+      p.yaw = shot.player.yaw;
+      p.vel.set(0, 0, 0);
+      p.vy = 0;
+      p.enter("move");
+      p.stateT = 0;
+      p.setClip(shot.player.clip, 0.25);
+      this.prevP.copy(p.pos);
+      p.ch.resetCloth();
+    }
+    if (shot.boss) {
+      b.pos.set(shot.boss.at[0], 0, shot.boss.at[1]);
+      b.yaw = shot.boss.yaw;
+      b.vel.set(0, 0, 0);
+      b.attack = null;
+      b.enter("wait");
+      b.stateT = 0;
+      b.setClip(shot.boss.clip, 0.25);
+      this.prevB.copy(b.pos);
+      b.ch.resetCloth();
+    }
+    this.pending = null;
+    this.releaseHolds();
+    this.fx.dot.active = false;
+    this.fx.glyph.hide();
+    this.input.flush();
+    this.input.resetMash();
+    if (shot.camera) this.cam.setShot(shot.camera, camDur);
+  }
+
   private leaveFight(): void {
     this.toTitle();
     this.onLeaveFight?.();
@@ -644,6 +704,10 @@ export class Game {
     const prompt = this.input.takePrompt();
     switch (this.state) {
       case "title":
+        if (this.cutsceneOn) {
+          this.onCutsceneTick?.(dt);
+          break;
+        }
         b.update(g, p.pos, true);
         p.update(g, null, this.cam.moveYaw, b.pos, true);
         if (prompt) this.beginIntro();

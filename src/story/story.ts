@@ -1,9 +1,9 @@
 /**
- * Mode menu (Story / Duel) and the story chain: subtitle cutscenes over the live rooftop, then three
- * fights. Cutscenes are text only for now; camera direction and voice are in docs/05-PLAN.md.
+ * Mode menu (Story / Duel) and the story chain: directed cutscenes (CutscenePlayer) over the live
+ * rooftop, then three fights. Story save/state machine lives here; shot data is in shots.ts.
  */
 import type { Game } from "../game/Game";
-import lines from "./dialogue.json";
+import { CutscenePlayer } from "./cutscene";
 import { JINPACHI, KAGEMARU, MASATORA, type BossProfile } from "./profiles";
 
 const CHAPTERS: { before: string[]; boss: BossProfile; after: string[] }[] = [
@@ -22,12 +22,6 @@ const CSS = `
 #home button.on{color:#fff;border-left-color:#c0261a;padding-left:28px;background:linear-gradient(90deg,rgba(192,38,26,.45),rgba(192,38,26,0))}
 #home button.on small{visibility:visible}
 body.home #title .press.begin{display:none}
-#scene{position:fixed;inset:0;z-index:40;display:none;flex-direction:column;align-items:center;color:#ece2d6;font-family:Georgia,serif}
-#scene.open{display:flex}
-#scene{justify-content:flex-end;cursor:pointer;background:linear-gradient(to bottom,#000 0 11%,rgba(0,0,0,.35) 11% 89%,#000 89%)}
-#scene .who{font-size:13px;letter-spacing:.3em;color:#c8955c}
-#scene .text{max-width:min(760px,90vw);text-align:center;font-size:clamp(18px,2.6vw,28px);margin:8px 0 14vh;text-shadow:0 2px 8px #000}
-#scene .hint{position:absolute;bottom:3vh;font-size:12px;opacity:.55}
 `;
 
 export function mountStory(game: Game, settings: { open(): void }): void {
@@ -35,10 +29,10 @@ export function mountStory(game: Game, settings: { open(): void }): void {
   style.textContent = CSS;
   const menu = document.createElement("div");
   menu.id = "home";
-  const scene = document.createElement("div");
-  scene.id = "scene";
   document.head.append(style);
-  document.body.append(menu, scene);
+  document.body.append(menu);
+
+  const cutscene = new CutscenePlayer(game);
 
   const saved = () => {
     const n = Number(localStorage.getItem(KEY));
@@ -46,34 +40,11 @@ export function mountStory(game: Game, settings: { open(): void }): void {
   };
 
   let chapter = -1; // -1 = not in the story
-  let advance: ((skip: boolean) => void) | null = null;
 
-  /** Show the given scenes line by line, then continue. */
+  /** Play the given scenes, then continue. */
   const play = (ids: string[], done: () => void) => {
-    const queue = lines.filter((l) => ids.includes(l.scene));
-    let i = 0;
-    const show = () => {
-      const l = queue[i];
-      scene.innerHTML = `<div class="who"></div><div class="text"></div><div class="hint">Click / Enter: next  ·  Esc: skip scene</div>`;
-      scene.querySelector(".who")!.textContent = l.speaker;
-      scene.querySelector(".text")!.textContent = l.text;
-    };
-    game.holdForStory();
     hideMenu();
-    game.audio.cutscene(true);
-    scene.classList.add("open");
-    show();
-    let shownAt = performance.now();
-    advance = (skip) => {
-      // A held or doubled key must not flick past a line unread.
-      if (!skip && performance.now() - shownAt < 250) return;
-      shownAt = performance.now();
-      if (!skip && ++i < queue.length) return show();
-      advance = null;
-      scene.classList.remove("open");
-      game.audio.cutscene(false);
-      done();
-    };
+    cutscene.play(ids, done);
   };
 
   const startChapter = (n: number) => {
@@ -123,20 +94,24 @@ export function mountStory(game: Game, settings: { open(): void }): void {
     const b = (e.target as HTMLElement).closest("button");
     if (b) highlight(buttons().indexOf(b));
   });
-  scene.addEventListener("click", () => advance?.(false));
 
-  // Capture phase. In a scene the game sees nothing; on the home screen only the menu keys are
-  // taken, so A / D and 1-3 still choose the difficulty.
+  window.addEventListener("blur", () => cutscene.setSkipHeld(false));
+
+  // Capture phase. In a cutscene the game sees nothing; the skip keys are tracked here. On the
+  // home screen only the menu keys are taken, so A / D and 1-3 still choose the difficulty.
   for (const type of ["keydown", "keyup", "mousedown", "mouseup"] as const)
     window.addEventListener(
       type,
       (e) => {
         const k = e as KeyboardEvent;
-        if (advance) {
+        if (cutscene.active) {
           e.stopPropagation();
-          if (type !== "keydown" || k.repeat) return;
-          if (["Enter", "Space", "KeyE"].includes(k.code)) advance(false);
-          else if (k.code === "Escape") advance(true);
+          if (type === "keydown" || type === "keyup") {
+            if (k.code === "Space" || k.code === "Enter") {
+              e.preventDefault();
+              cutscene.setSkipHeld(type === "keydown");
+            }
+          }
         } else if (type === "keydown" && menu.classList.contains("open")) {
           const by = k.code === "ArrowUp" || k.code === "KeyW" ? -1 : k.code === "ArrowDown" || k.code === "KeyS" ? 1 : 0;
           const go = k.code === "Enter" || k.code === "Space";

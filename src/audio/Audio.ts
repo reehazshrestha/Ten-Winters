@@ -44,6 +44,11 @@ export class GameAudio {
   }
   private readonly samples = new Samples();
   private readonly track = new Track();
+  private readonly lineLoads = new Map<string, Promise<AudioBuffer | null>>();
+  private lineSrc: AudioBufferSourceNode | null = null;
+  private lineGain: GainNode | null = null;
+  private lineToken = 0;
+  private sceneDuckByLine = false;
   private inScene = false;
   private music!: Music;
   private amb!: Ambience;
@@ -128,6 +133,71 @@ export class GameAudio {
   /** Scene-wide duck of music + ambience (cinematics). */
   setDuck(v: number): void {
     if (this.ctx) this.mix.setSceneDuck(v);
+  }
+
+  /**
+   * Recorded story voice line (public/audio/voice/<id>.ogg), played on the voice bus while music
+   * and ambience duck by ~8 dB. `onLen` reports the file duration. A missing file (or muted
+   * audio) is silent and reports nothing, so subtitles fall back to reading time.
+   */
+  sayLine(id: string, onLen: (seconds: number) => void): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    let p = this.lineLoads.get(id);
+    if (!p) {
+      const url = `${import.meta.env.BASE_URL}audio/voice/${id}.ogg`;
+      p = fetch(url)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+        .then((data) => ctx.decodeAudioData(data))
+        .catch(() => null);
+      this.lineLoads.set(id, p);
+    }
+    const tok = ++this.lineToken;
+    void p.then((buf) => {
+      if (!buf || tok !== this.lineToken || this.ctx !== ctx) return;
+      this.stopLine();
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const g = ctx.createGain();
+      g.gain.value = 1;
+      src.connect(g).connect(this.mix.voice);
+      this.lineSrc = src;
+      this.lineGain = g;
+      src.onended = () => {
+        if (this.lineSrc !== src) return;
+        this.lineSrc = null;
+        this.lineGain = null;
+        if (this.sceneDuckByLine) {
+          this.sceneDuckByLine = false;
+          this.mix.setSceneDuck(1);
+        }
+      };
+      src.start();
+      this.mix.setSceneDuck(0.4);
+      this.sceneDuckByLine = true;
+      onLen(buf.duration);
+    });
+  }
+
+  /** Stop the playing story line (skip / scene end) and release its duck. */
+  stopLine(): void {
+    this.lineToken++;
+    if (this.lineSrc) {
+      this.lineSrc.onended = null;
+      try {
+        this.lineSrc.stop();
+      } catch {
+        /* already stopped */
+      }
+      this.lineSrc.disconnect();
+      this.lineGain?.disconnect();
+      this.lineSrc = null;
+      this.lineGain = null;
+    }
+    if (this.sceneDuckByLine) {
+      this.sceneDuckByLine = false;
+      if (this.ctx) this.mix.setSceneDuck(1);
+    }
   }
 
   /** [audio hook] Per frame from Game: scene state, listener + emitters, music inputs. Allocation-free. */

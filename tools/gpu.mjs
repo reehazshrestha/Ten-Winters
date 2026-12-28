@@ -1,5 +1,5 @@
-// Headless Chromium on the real GPU (ANGLE/D3D11). Refuses to run on a software rasterizer so
-// screenshots and fps numbers are meaningful.
+// Headless Chromium on the real GPU (ANGLE/D3D11 on Windows, ANGLE/OpenGL on Linux). Refuses to
+// run on a software rasterizer so screenshots and fps numbers are meaningful.
 import { chromium } from "playwright";
 
 export const URL = process.env.DUEL_URL ?? "http://localhost:5411/";
@@ -12,12 +12,12 @@ export async function launch({ width = 1600, height = 900 } = {}) {
     channel: "chromium",
     headless: true,
     args: [
-      "--use-angle=d3d11",
+      process.platform === "linux" ? "--use-angle=gl" : "--use-angle=d3d11",
       "--use-gl=angle",
       "--enable-gpu",
       "--enable-gpu-rasterization",
       "--ignore-gpu-blocklist",
-      "--force_high_performance_gpu",
+      ...(process.platform === "linux" ? ["--disable-gpu-sandbox"] : ["--force_high_performance_gpu"]),
       "--hide-scrollbars",
       "--mute-audio",
       "--autoplay-policy=no-user-gesture-required",
