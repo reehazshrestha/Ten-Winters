@@ -224,6 +224,7 @@ export const PROCEDURAL_BOSS: EventTable = {
   kicked: { end: 1.0 },
   rise: { end: 1.6 },
   deathblown: { end: 1.5 },
+  drink: { end: 1.8, cue: { sip: 0.8 } },
 };
 
 // ---------------------------------------------------------------------------- Mixamo (estimates)
@@ -262,6 +263,7 @@ export const MIXAMO_BOSS: EventTable = {
   grab_throw: { norm: true, cue: { slam: 0.4 }, end: 1 },
   stumble: { norm: true, end: 1 },
   get_up: { norm: true, end: 1 },
+  drink: { norm: true, cue: { sip: 0.45 }, end: 1 },
   walk: { norm: true, footsteps: [0, 0.5] },
 };
 

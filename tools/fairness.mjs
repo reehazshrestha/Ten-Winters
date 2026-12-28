@@ -18,8 +18,14 @@ const result = await page.evaluate(() => {
   const g = window.__duel.game;
   const inp = g.input;
   g.pause();
-  const attempt = (kind, seed, abil = false) => {
-    g.startFight();
+  const P = window.__duel.profiles;
+  const attempt = (kind, seed, abil = false, profile = null) => {
+    if (profile) {
+      g.beginStoryFight(P[profile]);
+      // Fairness tests the boss profile, not the intro camera: use the same locked camera as the duel.
+      g.locked = true;
+      g.cam.setMode("lock");
+    } else g.startFight();
     inp.botAxis = null;
     const bot = g.bot;
     bot.healed = false;
@@ -34,7 +40,7 @@ const result = await page.evaluate(() => {
     let t = 0;
     let deaths = 0;
     while (t < 240) {
-      g.step(0.25);
+      g.simulate(0.25);
       t += 0.25;
       if (kind === "masher") {
         // Four sub-steps per quarter second, a press on most of them.
@@ -46,7 +52,7 @@ const result = await page.evaluate(() => {
             inp.press(a);
             up.push(a);
           }
-          g.step(1 / 60);
+          g.simulate(1 / 60);
         }
       }
       // Abilities: each pressed as soon as it's ready (fight only; refused presses are harmless).
@@ -61,7 +67,7 @@ const result = await page.evaluate(() => {
       }
       if (g.state === "dying" && inp.promptArmed) {
         deaths++;
-        g.step(0.6);
+        g.simulate(0.6);
         inp.promptPress("Enter");
       }
       if (g.state === "defeat") return { win: false, t: +t.toFixed(1), deaths: deaths + 1, phase: g.boss.phase, bossHp: +g.boss.health.toFixed(0) };
@@ -103,11 +109,76 @@ const result = await page.evaluate(() => {
     r.used = used();
     out.masherAb.push(r);
   }
+  // Each story boss: can be beaten, rewards learning, and can beat a masher.
+  out.profiles = {};
+  for (const id of ["jinpachi", "kagemaru", "masatora"]) {
+    const r = { perfect: [], learner: [], casual: [], masher: [] };
+    for (let i = 0; i < 2; i++) r.perfect.push(attempt("perfect", 11 + i * 7919, false, id));
+    for (let i = 0; i < 3; i++) r.learner.push(attempt("learner", 11 + i * 7919, false, id));
+    for (let i = 0; i < 5; i++) r.masher.push(attempt("masher", 11 + i * 7919, false, id));
+    for (let pl = 0; pl < 2; pl++) {
+      const tries = [];
+      for (let k = 0; k < 3; k++) {
+        const x = attempt("casual", 101 + pl * 104729 + k * 7919, false, id);
+        tries.push(x);
+        if (x.win) break;
+      }
+      r.casual.push(tries);
+    }
+    out.profiles[id] = r;
+  }
+  // Retry after a defeat restarts the same story boss (not the chapter, not the general).
+  out.retry = (() => {
+    let r = null;
+    for (let k = 0; k < 4; k++) {
+      r = attempt("masher", 991 + k * 7919, false, "jinpachi");
+      if (!r.win && !r.timeout) break;
+    }
+    if (!r || r.win || r.timeout) return { ok: false, reason: "no defeat to retry from" };
+    let t = 0;
+    while (t < 6 && !inp.promptArmed) {
+      g.simulate(0.25);
+      t += 0.25;
+    }
+    if (!inp.promptArmed) return { ok: false, reason: "defeat prompt did not arm" };
+    // Prompts ignore presses until their short reveal delay has passed.
+    g.simulate(0.6);
+    const before = g.fightsStarted;
+    inp.promptPress("Enter");
+    g.simulate(0.05);
+    const name = window.__duel.activeProfile();
+    return {
+      ok: g.state === "fight" && g.fightsStarted === before + 1 && name === P.jinpachi.latin && g.boss.health > 90 && g.boss.markers === P.jinpachi.lives,
+      state: g.state,
+      profile: name,
+      started: g.fightsStarted - before,
+      bossHp: +g.boss.health.toFixed(0),
+    };
+  })();
   g.bot.play = g.bot.deflect = false;
   g.bot.jitter = g.bot.miss = 0;
   g.resume();
   return out;
 });
+// Continue from a save whose opening scenes were already seen: no cutscene, straight into Jinpachi.
+let story = { ok: false, reason: "not run" };
+try {
+  await page.evaluate(() => {
+    localStorage.setItem("ten-winters.story", JSON.stringify({ version: 1, chapter: 0, seen: ["C00", "C01"] }));
+  });
+  await page.reload({ waitUntil: "load" });
+  await page.waitForFunction(() => window.__duel && window.__duel.ready, null, { timeout: 60000 });
+  await page.waitForSelector("#home button[data-a='continue']", { timeout: 15000 });
+  await page.evaluate(() => document.querySelector("#home button[data-a='continue']").click());
+  await page.waitForTimeout(400);
+  story = await page.evaluate(() => ({
+    ok: window.__duel.activeProfile() === "Jinpachi the Gatekeeper" && !document.querySelector("#scene.open"),
+    profile: window.__duel.activeProfile(),
+    sceneOpen: !!document.querySelector("#scene.open"),
+  }));
+} catch (e) {
+  story = { ok: false, reason: String(e) };
+}
 await browser.close();
 let fails = 0;
 const report = (ok, name, detail) => {
@@ -130,6 +201,18 @@ report(result.perfectAb.every((r) => r.t > 20), "abilities: they don't trivialis
 const firstAb = result.learnerAb.findIndex((r) => r.win);
 report(firstAb === 0 || firstAb === 1, "abilities: the learner with abilities wins on the 1st or 2nd try", fmt(result.learnerAb));
 report(result.masherAb.filter((r) => r.win).length <= 1, "abilities: mashing + every ability on recharge (no deflects) still loses", fmtA(result.masherAb));
+// Story bosses.
+const pfmt = (r) => r.map((x) => `${x.win ? "WIN" : x.timeout ? "TIMEOUT" : "LOSS"} ${x.t}s deaths ${x.deaths} (phase ${x.phase}${x.win ? "" : `, boss ${x.bossHp} hp`})`).join(" | ");
+for (const [id, r] of Object.entries(result.profiles)) {
+  report(r.perfect.every((x) => x.win && x.deaths === 0), `${id}: exact deflects win without dying`, pfmt(r.perfect));
+  report(r.learner.some((x) => x.win), `${id}: a learner (±55 ms, 12% misses) wins`, pfmt(r.learner));
+  report(r.casual.every((tries) => tries.some((x) => x.win)), `${id}: a casual player (±70 ms, 20% misses) wins within 3 tries`, r.casual.map((tries, i) => `player ${i + 1}: ${tries.findIndex((x) => x.win) + 1 || "no win"} [${pfmt(tries)}]`).join(" || "));
+  const lucky = r.masher.filter((x) => x.win).length;
+  const realLoss = r.masher.filter((x) => !x.win && !x.timeout).length;
+  report(lucky <= 1 && realLoss >= 2, `${id}: can beat a masher (mashing loses; at most one lucky win in five)`, pfmt(r.masher));
+}
+report(result.retry.ok, "story: retry after defeat restarts the same boss fight", JSON.stringify(result.retry));
+report(story.ok, "story: continue with C00/C01 seen skips them and starts Jinpachi", JSON.stringify(story));
 if (errors.length) {
   console.log("ERRORS:\n" + errors.join("\n"));
   fails++;

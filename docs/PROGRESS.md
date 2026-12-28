@@ -38,3 +38,20 @@ One entry per plan step in `docs/05-PLAN.md`. Agent name is the model that did t
   - `tools/combat.mjs`: `ALL PASS (19)`.
   - `tools/mech.mjs`: `ALL PASS`.
 - **Not run:** real phone/touch (not part of this step); a full human playthrough of all three bosses from start to finish (phases and endings verified through scripted browser checks); boss-specific data/arena/body changes and Kagemaru's 50% move are Step 4, not yet done.
+
+## Step 4: Bosses
+- **Agent:** DeepSeek 4.1 Flash 12-14
+- **Done:**
+  - `src/story/profiles.ts`: `BossProfile` data for Jinpachi, Kagemaru and Masatora from `docs/02-BOSSES.md` — kanji/latin names, lives/markers, vitality, posture, tempo, gap, move picks, allowed moves, drink, teach, long idle, vanish (Kagemaru), mood, body variant and arena/lantern mood hooks. Starting vitality/posture were tuned up for the one-life bosses because the doc starter values could be beaten by the input-mashing bot: Jinpachi `vitality 2.6, posture 1.5, tempo 0.95, gap 0.8` (from `0.6/0.7/0.88/1.4`); Kagemaru `vitality 1.7, posture 1.3` (from `0.75/0.85`, tempo 1.08 and gap 0.75 unchanged); Masatora unchanged.
+  - `src/game/Boss.ts`: per-profile move selection (allowed moves, weights, follow-ups), drink/heal, teaching beats, long idle, Kagemaru's vanish/reappear, phase/health/posture reset and mood, and body-variant swap. `src/game/Game.ts`: starts each story fight with its profile (vitals, markers, arena/atmosphere mood, lanterns-out state), keeps the profile on retry (restarts that fight, not the chapter), preserves deathblow/posture/deflect and difficulty, applies phase-2 rise/C06/C07/END hooks, and adds a `simulate(seconds)` test hook for fixed-step headless fairness runs.
+  - `src/chars/General.ts`, `SkinnedCharacter.ts`, `generalBuild.ts`, `Character.ts`, `Fighter.ts`, `FighterSlot.ts`, `animEvents.ts`, `skinnedConfig.ts`: body variants for the three bosses (procedural and skinned) plus the drink clips used by the boss recovery.
+  - `src/world/Atmosphere.ts`, `src/world/Arena.ts`: per-boss atmosphere mood override and lanterns-out state.
+  - `src/ui/Hud.ts`: teaching tip element used by the boss teach beats.
+  - `src/main.ts`: `__duel.profiles`, `beginStoryFight`, `activeProfile` hooks for the browser checks.
+  - `tools/fairness.mjs`: per-profile fairness checks (perfect, learner, casual, masher up to five tries), retry-restarts-same-fight and seen-cutscene-continue checks; waits for story reload readiness and prompt delay.
+- **Checked:**
+  - `npm run build` passed.
+  - `DUEL_URL=http://localhost:5410/ node tools/fairness.mjs`: `ALL PASS` — baseline perfect/learner/casual/masher/ability checks, each profile (perfect wins without dying; learner wins; casual wins within 3 tries; masher loses or at most one lucky win in five), retry after defeat restarts Jinpachi (`state: fight`, `started: 1`, boss hp 100), and continue with C00/C01 seen skips scenes and starts Jinpachi.
+  - `DUEL_URL=http://localhost:5410/ node tools/combat.mjs`: `ALL PASS (19)`.
+  - `DUEL_URL=http://localhost:5410/ node tools/mech.mjs`: `ALL PASS`.
+- **Not run:** real phone/touch (not part of this step); human playthrough of all three bosses and their teach/drink/vanish animations watched by eye (verified by simulation and typechecked hooks); voice lines and SFX/music work are later steps.

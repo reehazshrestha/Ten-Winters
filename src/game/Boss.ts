@@ -15,6 +15,7 @@ import type { Fighter } from "../chars/Fighter";
 import { ARENA_HALF, RIDGE_Z } from "../world/Arena";
 import { vitalityRegen } from "./Player";
 import { DIFFICULTY } from "./difficulty";
+import type { BossProfile } from "../story/profiles";
 
 export type Peril = "thrust" | "sweep" | "grab";
 
@@ -183,10 +184,12 @@ export type BState =
   | "finished"
   | "dead"
   | "wait"
-  | "stunned";
+  | "stunned"
+  | "vanish"
+  | "drink";
 
 /** States in which his guard is down: player cuts land in full and flinch him. */
-export const OPEN: ReadonlySet<BState> = new Set<BState>(["recoil", "flinch", "recover", "whiff", "mikiried", "kicked", "stunned"]);
+export const OPEN: ReadonlySet<BState> = new Set<BState>(["recoil", "flinch", "recover", "whiff", "mikiried", "kicked", "stunned", "drink"]);
 
 export const BOSS_MAX = { health: 100, posture: 100, markers: 2 };
 /** Seconds the deathblow stays available after a break. */
@@ -195,6 +198,13 @@ export const DEATHBLOW_WINDOW = 4.0;
 const HEAL_CLOSE = 2.6;
 /** Rising for the second life takes this long (he is back on the player within ~1.5-2 s). */
 const RISE_T = 1.6;
+/** Kagemaru's vanish: cue this long after he goes, reappear after VANISH_T. */
+const VANISH_CUE_T = 0.2;
+const VANISH_T = 0.7;
+const VANISH_CD = 18;
+const VANISH_CHANCE = 0.4;
+const _v1 = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
 
 /** What the general can see of the player this step (set by the game). */
 export interface PlayerSense {
@@ -269,12 +279,51 @@ export class Boss {
   readonly events: string[] = [];
   /** Freeze the brain (title screen, scripted shots). */
   passive = false;
+  /** Story profile for the current fight (null = the duel general). */
+  profile: BossProfile | null = null;
+  /** Camera position, copied each step so the vanish lands on the camera side. */
+  readonly cameraPos = new THREE.Vector3();
+  private taught = new Set<string>();
+  private drinkDue = false;
+  private drinkFor = 1.5;
+  private vanishUsed = false;
+  private vanishCd = 0;
 
   constructor(readonly ch: Fighter) {
     ch.rig.onStep = () => this.events.push("step");
   }
 
+  /** Set (or clear) the story boss; call before reset(). */
+  configure(profile: BossProfile | null): void {
+    this.profile = profile;
+  }
+
+  private allows(name: string): boolean {
+    const p = this.profile;
+    return !p?.allowed || (p.allowed as string[]).includes(name);
+  }
+
+  /** Profile-safe fallback for a move the boss may not use. */
+  private safeMove(name: string): string {
+    if (this.allows(name)) return name;
+    const p = this.profile;
+    if (p?.picks) {
+      let best = "";
+      let bestW = -1;
+      for (const [k, w] of Object.entries(p.picks)) {
+        if (k !== "idle" && this.allows(k) && w > bestW) {
+          best = k;
+          bestW = w;
+        }
+      }
+      if (best) return best;
+    }
+    if (p?.allowed?.length) return p.allowed[0];
+    return "combo";
+  }
+
   reset(): void {
+    const p = this.profile;
     this.pos.set(0, 0, -4.5);
     this.vel.set(0, 0, 0);
     this.fallV = 0;
@@ -283,7 +332,7 @@ export class Boss {
     this.posture = 0;
     this.postureIdle = 0;
     this.phase = 1;
-    this.markers = BOSS_MAX.markers;
+    this.markers = p ? p.lives : BOSS_MAX.markers;
     this.state = "wait";
     this.stateT = 0;
     this.attack = null;
@@ -295,7 +344,12 @@ export class Boss {
     this.recoverFor = 0.6;
     this.punishedHeal = false;
     this.tempo = 1;
-    this.queue = ["leap", "combo", "thrust", "comboDelay", "overhead", "sweep"];
+    const base = p?.opening ? [...p.opening] : ["leap", "combo", "thrust", "comboDelay", "overhead", "sweep"];
+    this.queue = base.filter((m) => this.allows(m));
+    this.taught.clear();
+    this.drinkDue = false;
+    this.vanishUsed = false;
+    this.vanishCd = 0;
     this.R = rng(9);
     this.events.length = 0;
     this.clipNow = "";
@@ -343,11 +397,24 @@ export class Boss {
 
   /** He can be cut / kicked / deathblown (not while rising, falling or already finished). */
   get hittable(): boolean {
-    return this.state !== "rise" && this.state !== "deathblown" && this.state !== "finished" && this.state !== "dead" && this.state !== "throw";
+    return (
+      this.state !== "rise" &&
+      this.state !== "deathblown" &&
+      this.state !== "finished" &&
+      this.state !== "dead" &&
+      this.state !== "throw" &&
+      this.state !== "vanish"
+    );
   }
 
   startAttack(name: string, t0 = 0): void {
+    name = this.safeMove(name);
     this.pendingCounter = null;
+    const teach = this.profile?.teach;
+    if (teach && teach[name] && !this.taught.has(name)) {
+      this.taught.add(name);
+      this.events.push("teach:" + name);
+    }
     const a = buildAttack(ATTACKS[name], this.ch.timeline(name));
     this.serial++;
     this.attack = a;
@@ -367,48 +434,55 @@ export class Boss {
   private pickFollow(name: string): string | null {
     const r = this.R();
     const p2 = this.phase === 2;
+    let out: string | null = null;
     if (name === "leap") {
-      if (p2) return r < 0.35 ? "flurry" : r < 0.65 ? "sweep" : r < 0.9 ? "thrust" : null;
+      if (p2) out = r < 0.35 ? "flurry" : r < 0.65 ? "sweep" : r < 0.9 ? "thrust" : null;
       // Phase 1: thrust follow-ups, sweeps only once he is hurt (~3:1).
-      if (r < 0.45) return "thrust";
-      if (r < 0.6) return this.health < 60 ? "sweep" : "thrust";
-      return null;
-    }
-    if (name === "flurry" && p2) return r < 0.35 ? "thrust" : null;
-    if (name === "combo" && p2) return r < 0.25 ? "grab" : null;
-    if (name === "comboDelay" && p2) return r < 0.2 ? "sweep" : null;
-    return null;
+      else if (r < 0.45) out = "thrust";
+      else if (r < 0.6) out = this.health < 60 ? "sweep" : "thrust";
+    } else if (name === "flurry" && p2) out = r < 0.35 ? "thrust" : null;
+    else if (name === "combo" && p2) out = r < 0.25 ? "grab" : null;
+    else if (name === "comboDelay" && p2) out = r < 0.2 ? "sweep" : null;
+    return out && this.allows(out) ? out : null;
   }
 
   private choose(dist: number): string | null {
     const q = this.queue.shift();
     if (q) {
-      if (q === "leap" && dist < 4.5) return "combo";
-      if (q !== "leap" && q !== "thrust" && dist > 4.4) return dist > 6 ? "leap" : "thrust";
-      return q;
+      if (q === "leap" && dist < 4.5) return this.safeMove("combo");
+      if (q !== "leap" && q !== "thrust" && dist > 4.4) {
+        if (dist > 6) return this.allows("leap") ? "leap" : this.allows("thrust") ? "thrust" : null;
+        return this.allows("thrust") ? "thrust" : this.safeMove(q);
+      }
+      return this.safeMove(q);
     }
     const r = this.R();
     const p2 = this.phase === 2;
     const peril = (n: string) => n === "thrust" || n === "sweep" || n === "grab";
     let pick: string | null;
-    if (dist > 6.5) pick = r < 0.6 ? "leap" : r < 0.85 ? "thrust" : null;
-    else if (dist > 4.4) pick = r < 0.4 ? "thrust" : r < 0.7 ? "leap" : p2 && r < 0.85 ? "grab" : null;
-    else if (!p2) {
-      pick = weighted(DIFFICULTY.picks.p1, r);
+    if (dist > 6.5) {
+      pick = r < 0.6 && this.allows("leap") ? "leap" : r < 0.85 && this.allows("thrust") ? "thrust" : null;
+    } else if (dist > 4.4) {
+      pick = r < 0.4 && this.allows("thrust") ? "thrust" : r < 0.7 && this.allows("leap") ? "leap" : p2 && r < 0.85 && this.allows("grab") ? "grab" : null;
     } else {
-      pick = weighted(DIFFICULTY.picks.p2, r);
+      const weights = this.profile?.picks ?? (p2 ? DIFFICULTY.picks.p2 : DIFFICULTY.picks.p1);
+      pick = weighted(weights, r);
     }
+    pick = pick ? this.safeMove(pick) : null;
     // No two perilous attacks back to back (outside strings), and don't repeat himself too much.
-    if (pick && peril(pick) && peril(this.lastAttack)) pick = p2 ? "flurry" : "combo";
-    if (pick && pick === this.lastAttack && this.R() < 0.6) pick = pick === "combo" || pick === "comboDelay" ? "overhead" : p2 ? "flurry" : "combo";
+    if (pick && peril(pick) && peril(this.lastAttack)) pick = this.safeMove(p2 ? "flurry" : "combo");
+    if (pick && pick === this.lastAttack && this.R() < 0.6) {
+      const alt = pick === "combo" || pick === "comboDelay" ? "overhead" : p2 ? "flurry" : "combo";
+      if (this.allows(alt)) pick = alt;
+    }
     return pick;
   }
 
   /** Punishing the gourd from range: phase 1 closes with a slam / string, phase 2 dives in with the thrust. */
   private punish(dist: number): string {
-    if (this.phase === 2) return "thrust";
+    if (this.phase === 2) return this.safeMove("thrust");
     // The combo's opening lunge falls short from ~3 m on a retreating drinker: leap in instead.
-    return dist > 2.9 ? "leap" : "combo";
+    return this.safeMove(dist > 2.9 ? "leap" : "combo");
   }
 
   update(dt: number, player: THREE.Vector3, playerDown: boolean): void {
@@ -417,9 +491,10 @@ export class Boss {
     this.time += dt;
     this.stateT += dt;
     this.postureIdle += dt;
+    if (this.vanishCd > 0) this.vanishCd -= dt;
     const s0 = this.state;
     const noRegen =
-      s0 === "attack" || s0 === "stagger" || s0 === "mikiried" || s0 === "kicked" || s0 === "finished" || s0 === "deathblown" || s0 === "rise" || s0 === "throw" || s0 === "dead";
+      s0 === "attack" || s0 === "stagger" || s0 === "mikiried" || s0 === "kicked" || s0 === "finished" || s0 === "deathblown" || s0 === "rise" || s0 === "throw" || s0 === "dead" || s0 === "vanish" || s0 === "drink";
     if (!noRegen && this.postureIdle > 0.25) {
       this.posture = Math.max(0, this.posture - dt * DIFFICULTY.bossRegen * vitalityRegen(this.health / BOSS_MAX.health));
     }
@@ -474,9 +549,10 @@ export class Boss {
           }
           this.cooldown -= dt;
           if (this.cooldown <= 0) {
+            if (this.tryVanish(player)) break;
             const a = this.choose(dist);
             if (a) this.startAttack(a);
-            else this.cooldown = 0.35;
+            else this.cooldown = this.profile?.longIdle ? 1.9 : 0.35;
           }
         }
         break;
@@ -550,7 +626,7 @@ export class Boss {
           this.recoverFor = DIFFICULTY.recoverAfterAttack[this.phase - 1];
           this.setClip("idle", 0.25);
           const g = this.phase === 2 ? DIFFICULTY.gap.p2 : DIFFICULTY.gap.p1;
-          this.cooldown = g[0] + this.R() * g[1];
+          this.cooldown = g[0] + this.R() * g[1] + (this.profile?.longIdle ? 1.1 : 0);
         }
         break;
       }
@@ -617,6 +693,29 @@ export class Boss {
           else this.counter();
         }
         break;
+      case "vanish": {
+        // Kagemaru is gone in the feathers: a cue, then he reappears close on the camera side.
+        this.vel.set(0, 0, 0);
+        const prevV = this.stateT - dt;
+        if (prevV < VANISH_CUE_T && this.stateT >= VANISH_CUE_T) this.events.push("vanishCue");
+        if (this.stateT >= VANISH_T) {
+          this.yaw = face;
+          this.enter("idle");
+          this.events.push("vanishAppear");
+          const a = this.choose(dist) ?? this.safeMove("combo");
+          this.startAttack(a);
+        }
+        break;
+      }
+      case "drink": {
+        // Jinpachi drinks after turning a cut aside: open the whole gesture, then a sip.
+        this.vel.set(0, 0, 0);
+        const prevD = this.stateT - dt;
+        const sipAt = this.drinkFor * 0.45;
+        if (prevD < sipAt && this.stateT >= sipAt) this.events.push("sip");
+        if (this.stateT >= this.drinkFor) this.backToIdle(0.45);
+        break;
+      }
       case "recover":
         this.vel.multiplyScalar(Math.exp(-dt * 6));
         if (this.stateT > this.recoverFor) {
@@ -659,9 +758,50 @@ export class Boss {
 
   private backToIdle(cooldown: number): void {
     this.attack = null;
+    const d = this.profile?.drink;
+    if (this.drinkDue && d && !this.passive) {
+      this.drinkDue = false;
+      this.vel.set(0, 0, 0);
+      this.drinkFor = d.duration;
+      this.enter("drink");
+      this.setClip("drink", 0.2);
+      this.events.push("drink");
+      return;
+    }
+    this.drinkDue = false;
     this.enter("idle");
     this.setClip("idle", 0.2);
     this.cooldown = this.phase === 2 ? cooldown * 0.6 : cooldown;
+  }
+
+  /** Below the vitality threshold: vanish once for certain, then on a cooldown and a roll. */
+  private tryVanish(player: THREE.Vector3): boolean {
+    const v = this.profile?.vanish;
+    if (!v || this.passive) return false;
+    if (this.health > BOSS_MAX.health * v.below) return false;
+    if (this.vanishUsed) {
+      if (this.vanishCd > 0 || this.R() >= VANISH_CHANCE) return false;
+    }
+    this.vanishUsed = true;
+    this.vanishCd = VANISH_CD;
+    // Always the camera side of the player, so he is on screen when he comes out.
+    const dir = _v1.subVectors(this.cameraPos, player).setY(0);
+    if (dir.lengthSq() < 1e-4) dir.set(0, 0, 1);
+    dir.normalize();
+    const dest = _v2.copy(player).addScaledVector(dir, 2.4);
+    dest.x = clamp(dest.x, -ARENA_HALF, ARENA_HALF);
+    dest.z = clamp(dest.z, RIDGE_Z + 1.4, ARENA_HALF);
+    this.pos.set(dest.x, 0, dest.z);
+    this.vel.set(0, 0, 0);
+    this.attack = null;
+    this.follow = null;
+    this.pendingCounter = null;
+    this.pos.y = 0;
+    this.fallV = 0;
+    this.enter("vanish");
+    this.setClip("idle", 0.05);
+    this.events.push("vanish");
+    return true;
   }
 
   /**
@@ -677,6 +817,8 @@ export class Boss {
     const chance = D[Math.min(this.guardHits, D.length - 1)] * (this.phase === 2 ? 0.85 : 1);
     if (this.R() < chance) {
       this.guardHits = 0;
+      const d = this.profile?.drink;
+      if (d && this.R() < d.chance) this.drinkDue = true;
       return "deflect";
     }
     this.enter("block");
@@ -690,7 +832,7 @@ export class Boss {
     // be deflected. Half the time it's the flurry, else the three-cut combo.
     this.attack = null;
     this.follow = null;
-    this.pendingCounter = this.R() < DIFFICULTY.counterFlurry ? "flurry" : "combo";
+    this.pendingCounter = this.safeMove(this.R() < DIFFICULTY.counterFlurry ? "flurry" : "combo");
     this.enter("block");
     this.setClip("guard", 0.1);
   }
@@ -718,8 +860,8 @@ export class Boss {
     this.openHits = 0;
     if (this.phase === 2) {
       const q = this.queue[0];
-      if (q && q !== "leap") this.startAttack(this.queue.shift()!);
-      else this.startAttack(this.R() < 0.6 ? "flurry" : "grab");
+      if (q && q !== "leap" && this.allows(q)) this.startAttack(this.queue.shift()!);
+      else this.startAttack(this.safeMove(this.R() < 0.6 ? "flurry" : "grab"));
     }
     else {
       this.attack = null;
@@ -750,7 +892,16 @@ export class Boss {
   /** Can an ability interrupt him right now (not while broken, kneeling, rising or throwing)? */
   get stunnable(): boolean {
     const s = this.state;
-    return s !== "stagger" && s !== "deathblown" && s !== "rise" && s !== "throw" && s !== "finished" && s !== "dead" && s !== "wait";
+    return (
+      s !== "stagger" &&
+      s !== "deathblown" &&
+      s !== "rise" &&
+      s !== "throw" &&
+      s !== "finished" &&
+      s !== "dead" &&
+      s !== "wait" &&
+      s !== "vanish"
+    );
   }
 
   /**
@@ -820,7 +971,7 @@ export class Boss {
     this.phase = 2;
     this.posture = 0;
     this.guardHits = 0;
-    this.queue = ["thrust", "sweep", "flurry", "grab", "combo"];
+    this.queue = ["thrust", "sweep", "flurry", "grab", "combo"].filter((m) => this.allows(m));
     this.enter("rise");
     this.setClip("rise", 0.2);
     this.events.push("rise");

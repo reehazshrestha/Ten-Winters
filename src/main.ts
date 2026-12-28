@@ -6,6 +6,7 @@ import { deflectPosture, Game, KICK_HEAD_POSTURE, MIKIRI_POSTURE } from "./game/
 import { GOURD, REZ } from "./game/Player";
 import { mountSettings } from "./ui/settings";
 import { mountStory } from "./story/story";
+import { JINPACHI, KAGEMARU, MASATORA, type BossProfile } from "./story/profiles";
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
 const hud = document.getElementById("hud") as HTMLElement;
@@ -224,6 +225,12 @@ window.__duel = {
   pause: () => game.pause(),
   resume: () => game.resume(),
   startFight: () => game.startFight(),
+  profiles: { jinpachi: JINPACHI, kagemaru: KAGEMARU, masatora: MASATORA } as Record<string, BossProfile>,
+  beginStoryFight: (id: string) => {
+    const p = (window.__duel.profiles as Record<string, BossProfile>)[id];
+    if (p) game.beginStoryFight(p);
+  },
+  activeProfile: () => (game as unknown as { profile: BossProfile | null }).profile?.latin ?? null,
   toTitle: () => game.toTitle(),
   forceBossAttack: (n: string) => game.forceBossAttack(n),
   autoDeflect: (on: boolean) => {

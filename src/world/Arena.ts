@@ -300,6 +300,8 @@ export interface Lantern {
   phase: number;
   light?: THREE.PointLight;
   mat: THREE.MeshStandardMaterial;
+  /** Soft additive glow around the paper. */
+  halo: THREE.Sprite;
   /** Rest orientation; the swing is applied on top. */
   rest: THREE.Quaternion;
 }
@@ -514,14 +516,16 @@ export class Arena {
       halo.position.y = -0.3;
       halo.renderOrder = 5;
       hang.add(halo);
-      const L: Lantern = { group: hang, phase: R() * 6, mat, rest: hang.quaternion.clone() };
+      const L: Lantern = { group: hang, phase: R() * 6, mat, halo, rest: hang.quaternion.clone() };
       if (hang.name.endsWith("_L")) {
         const pl = new THREE.PointLight(0xff8a3c, LANTERN.light, 14, 1.3);
         pl.position.y = -0.45;
         hang.add(pl);
         L.light = pl;
       }
-      if (L.light) L.light.visible = this.lanternsOn;
+      if (L.light) L.light.visible = this.lanternsOn && !this.lanternsOut;
+      L.halo.visible = !this.lanternsOut;
+      if (this.lanternsOut) L.mat.emissiveIntensity = 0;
       this.lanterns.push(L);
     }
     this.group.add(root);
@@ -556,6 +560,17 @@ export class Arena {
   }
 
   private lanternsOn = true;
+  private lanternsOut = false;
+
+  /** Story arena mood: paper lanterns dark, halos and point lights off (e.g. Kagemaru). */
+  setLanternsOut(on: boolean): void {
+    this.lanternsOut = on;
+    for (const L of this.lanterns) {
+      L.halo.visible = !on;
+      if (L.light) L.light.visible = this.lanternsOn && !on;
+      L.mat.emissiveIntensity = on ? 0 : LANTERN.paper;
+    }
+  }
 
   /** Settings menu: shadow map size (0 = off) and the lantern point lights. */
   configure(shadows: number, lanterns: boolean): void {
@@ -566,7 +581,7 @@ export class Arena {
       this.sun.shadow.map = null;
     }
     this.lanternsOn = lanterns;
-    for (const L of this.lanterns) if (L.light) L.light.visible = lanterns;
+    for (const L of this.lanterns) if (L.light) L.light.visible = lanterns && !this.lanternsOut;
   }
 
   update(dt: number, wind: number): void {
@@ -585,9 +600,14 @@ export class Arena {
       const k = 0.6 + wind;
       _euler.set(Math.sin(this.t * 1.3 + L.phase) * 0.07 * k, 0, Math.sin(this.t * 0.9 + L.phase * 2) * 0.05 * k);
       L.group.quaternion.copy(L.rest).multiply(_swing.setFromEuler(_euler));
+      const lit = !this.lanternsOut;
       const flick = 1 + Math.sin(this.t * 11 + L.phase * 5) * 0.04 + Math.sin(this.t * 23 + L.phase) * 0.03;
-      L.mat.emissiveIntensity = LANTERN.paper * flick;
-      if (L.light) L.light.intensity = LANTERN.light * flick;
+      L.mat.emissiveIntensity = lit ? LANTERN.paper * flick : 0;
+      L.halo.visible = lit;
+      if (L.light) {
+        L.light.visible = this.lanternsOn && lit;
+        L.light.intensity = LANTERN.light * flick;
+      }
     }
   }
 }

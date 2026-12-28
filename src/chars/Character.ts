@@ -61,6 +61,9 @@ export abstract class Character implements Fighter {
   private bounceHold = BOUNCE_HOLD;
   private avoid = false;
   private avoidW = 0;
+  /** Per-fight hidden cloth pieces (story body variants). */
+  protected readonly hiddenCloths = new Set<number>();
+  private shown = true;
 
   constructor(dims: RigDims, first: Clip, trailColor: THREE.ColorRepresentation, trailIntensity: number) {
     this.rig = new Rig(dims);
@@ -79,9 +82,14 @@ export abstract class Character implements Fighter {
   }
 
   setVisible(on: boolean): void {
-    this.rig.root.visible = on;
-    for (const c of this.cloths) c.cloth.mesh.visible = on;
-    this.trail.mesh.visible = on && this.trail.mesh.visible;
+    this.shown = on;
+    this.applyVisibility();
+  }
+
+  protected applyVisibility(): void {
+    this.rig.root.visible = this.shown;
+    for (let i = 0; i < this.cloths.length; i++) this.cloths[i].cloth.mesh.visible = this.shown && !this.hiddenCloths.has(i);
+    this.trail.mesh.visible = this.shown && this.trail.mesh.visible;
   }
 
   play(name: string, fade = 0.12, t0 = 0): void {

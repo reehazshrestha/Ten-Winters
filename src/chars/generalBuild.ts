@@ -54,6 +54,9 @@ function add(parent: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Materia
 export interface GeneralParts {
   sode: THREE.Group[];
   skirt: { g: THREE.Group; side: number; ang: number }[];
+  helmet: THREE.Group;
+  horns: THREE.Group;
+  menpo: THREE.Group;
 }
 
 export function buildGeneral(r: Rig, d: RigDims): GeneralParts {
@@ -185,6 +188,14 @@ export function buildGeneral(r: Rig, d: RigDims): GeneralParts {
   }
 
   // ---------------------------------------------------------------- head: kabuto + menpō
+  const helmet = new THREE.Group();
+  helmet.name = "helmet";
+  const horns = new THREE.Group();
+  horns.name = "horns";
+  helmet.add(horns);
+  const menpoG = new THREE.Group();
+  menpoG.name = "menpo";
+  r.head.add(helmet, menpoG);
   add(r.head, loft([{ y: -0.08, w: 0.07, d: 0.072 }, { y: 0.07, w: 0.064, d: 0.066 }], 14), mail);
   add(r.head, new THREE.SphereGeometry(0.095, 16, 12), shadowFace, V(0, 0.11, 0.0)).scale.set(0.95, 1.05, 1);
   // Hachi: a ribbed, riveted bowl.
@@ -208,23 +219,23 @@ export function buildGeneral(r: Rig, d: RigDims): GeneralParts {
     bowl.computeVertexNormals();
   }
   bowl.scale(1, 1, 1.08);
-  add(r.head, bowl, blackLac, V(0, 0.15, 0));
-  add(r.head, new THREE.TorusGeometry(0.022, 0.007, 6, 14), gold, V(0, 0.275, 0), new THREE.Euler(Math.PI / 2, 0, 0));
+  add(helmet, bowl, blackLac, V(0, 0.15, 0));
+  add(helmet, new THREE.TorusGeometry(0.022, 0.007, 6, 14), gold, V(0, 0.275, 0), new THREE.Euler(Math.PI / 2, 0, 0));
   // Koshimaki band and peak.
-  add(r.head, loft([{ y: 0.14, w: 0.14, d: 0.151 }, { y: 0.165, w: 0.138, d: 0.149 }], 32), gold);
-  add(r.head, loft([{ y: 0.155, w: 0.15, d: 0.17 }, { y: 0.14, w: 0.18, d: 0.22 }], 20, { t0: -1.1, t1: 1.1 }), blackLac);
+  add(helmet, loft([{ y: 0.14, w: 0.14, d: 0.151 }, { y: 0.165, w: 0.138, d: 0.149 }], 32), gold);
+  add(helmet, loft([{ y: 0.155, w: 0.15, d: 0.17 }, { y: 0.14, w: 0.18, d: 0.22 }], 20, { t0: -1.1, t1: 1.1 }), blackLac);
   // Shikoro: four close-fitting lames sloping down over the nape and shoulders (hineno style),
   // open at the face; a gold-edged bottom lame. Tight to the head so the silhouette stays a head,
   // not a hat: the horns carry the menace.
   const shik = lameStack(4, 0.052, 0.044, (k) => [0.146 + k * 0.019, 0.163 + k * 0.019], 1.05, Math.PI * 2 - 1.05, 28, 0.007);
-  add(r.head, shik, lameFine, V(0, 0.145, 0));
+  add(helmet, shik, lameFine, V(0, 0.145, 0));
   const shikB = lameStack(1, 0.05, 0.044, () => [0.222, 0.236], 1.05, Math.PI * 2 - 1.05, 28, 0.009);
-  add(r.head, shikB, lameGold, V(0, 0.145 - 4 * 0.044, 0));
+  add(helmet, shikB, lameGold, V(0, 0.145 - 4 * 0.044, 0));
   // Fukigaeshi: the top lames turned back beside the face.
   for (const s of [-1, 1]) {
     const f = lameStack(2, 0.045, 0.04, (k) => [0.1 + k * 0.01, 0.11 + k * 0.01], -0.45, 0.45, 8, 0.007);
     f.rotateY(s * 1.25);
-    add(r.head, f, lameSm, V(s * 0.075, 0.165, 0.11), new THREE.Euler(0, s * 0.55, s * 0.2));
+    add(helmet, f, lameSm, V(s * 0.075, 0.165, 0.11), new THREE.Euler(0, s * 0.55, s * 0.2));
   }
   // Kuwagata: broad horn-blades sweeping out of the brow and hooking inward at the tips (an oni's
   // horns, not antennae). Flat plates, as a real kuwagata is: a thin tube catches the fresnel rim
@@ -238,13 +249,13 @@ export function buildGeneral(r: Rig, d: RigDims): GeneralParts {
     sh.closePath();
     const hg = new THREE.ExtrudeGeometry(sh, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 1, curveSegments: 10 });
     hg.translate(0, 0, -0.006);
-    add(r.head, hg, hornGold, V(0, 0.2, 0.158), new THREE.Euler(-0.22, s * -0.18, 0));
+    add(horns, hg, hornGold, V(0, 0.2, 0.158), new THREE.Euler(-0.22, s * -0.18, 0));
   }
-  add(r.head, new THREE.CylinderGeometry(0.045, 0.045, 0.01, 24), gold, V(0, 0.235, 0.165), new THREE.Euler(Math.PI / 2 - 0.2, 0, 0));
-  add(r.head, new THREE.CylinderGeometry(0.03, 0.03, 0.014, 20), redIron, V(0, 0.235, 0.17), new THREE.Euler(Math.PI / 2 - 0.2, 0, 0));
-  add(r.head, loft([{ y: 0.16, w: 0.03, d: 0.02 }, { y: 0.22, w: 0.015, d: 0.012 }], 8), gold, V(0, 0, 0.155));
+  add(helmet, new THREE.CylinderGeometry(0.045, 0.045, 0.01, 24), gold, V(0, 0.235, 0.165), new THREE.Euler(Math.PI / 2 - 0.2, 0, 0));
+  add(helmet, new THREE.CylinderGeometry(0.03, 0.03, 0.014, 20), redIron, V(0, 0.235, 0.17), new THREE.Euler(Math.PI / 2 - 0.2, 0, 0));
+  add(helmet, loft([{ y: 0.16, w: 0.03, d: 0.02 }, { y: 0.22, w: 0.015, d: 0.012 }], 8), gold, V(0, 0, 0.155));
   // Menpō with a white moustache, ember eyes in the shadow, and a laced throat guard.
-  const menpo = add(r.head, sculptMenpo(0.103), redIron, V(0, 0.105, 0.0));
+  const menpo = add(menpoG, sculptMenpo(0.103), redIron, V(0, 0.105, 0.0));
   menpo.scale.set(1, 1.05, 1.08);
   const eyeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.9, 0.3) });
   for (const s of [-1, 1]) {
@@ -252,14 +263,14 @@ export function buildGeneral(r: Rig, d: RigDims): GeneralParts {
     e.scale.set(1.7, 0.55, 0.6);
     e.position.set(s * 0.036, 0.132, 0.092);
     e.userData.keep = true;
-    r.head.add(e);
+    menpoG.add(e);
     for (let h = 0; h < 6; h++) {
       const x0 = s * (0.012 + h * 0.006);
-      add(r.head, tube([V(x0, 0.085, 0.132), V(x0 + s * 0.03, 0.07, 0.125), V(x0 + s * 0.05, 0.03 - h * 0.004, 0.105)], 0.0045, 0.001, 1, 8, 4), whiteHair);
+      add(menpoG, tube([V(x0, 0.085, 0.132), V(x0 + s * 0.03, 0.07, 0.125), V(x0 + s * 0.05, 0.03 - h * 0.004, 0.105)], 0.0045, 0.001, 1, 8, 4), whiteHair);
     }
   }
   const yodare = lameStack(3, 0.04, 0.036, (k) => [0.1 + k * 0.016, 0.115 + k * 0.016], -1.4, 1.4, 16, 0.006);
-  add(r.head, yodare, lameFine, V(0, 0.03, 0.0));
+  add(menpoG, yodare, lameFine, V(0, 0.03, 0.0));
 
   // ---------------------------------------------------------------- arms
   for (let i = 0; i < 2; i++) {
@@ -324,6 +335,9 @@ export function buildGeneral(r: Rig, d: RigDims): GeneralParts {
   // ---------------------------------------------------------------- sword
   r.sword.add(katana(d.tsuba, d.blade, { tsukaColor: "#5a1010", tsubaGold: true, sori: 0.03 }));
 
+  mergeGroup(horns);
+  mergeGroup(helmet);
+  mergeGroup(menpoG);
   for (const g of [r.hips, r.chest, r.head, ...r.uArm, ...r.fArm, ...r.hand, ...r.thigh, ...r.shin, ...r.foot, saya, ...sode, ...skirt.map((s) => s.g)]) mergeGroup(g);
-  return { sode, skirt };
+  return { sode, skirt, helmet, horns, menpo: menpoG };
 }

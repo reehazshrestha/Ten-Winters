@@ -7,6 +7,17 @@ import type * as THREE from "three";
 import type { Trail } from "../fx/Trail";
 import type { Timeline } from "./animEvents";
 
+/** Per-fight changes to the body: height multiplier, removed gear, cloth/material tint. */
+export interface BodyVariant {
+  height?: number;
+  noHelmet?: boolean;
+  noMenpo?: boolean;
+  noHorns?: boolean;
+  noCape?: boolean;
+  /** RGB multiplier on cloth materials (near-black for Kagemaru, brown for Jinpachi). */
+  tint?: [number, number, number];
+}
+
 /** World-space anchors and the collision shape, refreshed every step. */
 export interface FighterRig {
   readonly root: THREE.Object3D;
@@ -63,4 +74,6 @@ export interface Fighter {
   scrub(clip: string, t: number): void;
   /** Body glow (skinned bodies): colour × k on the rim, `body` spreads it inward. null clears. */
   setGlow?(color: THREE.Color | null, k?: number, body?: number): void;
+  /** Per-fight body variant (story bosses); null restores the base body. */
+  setVariant?(v: BodyVariant | null): void;
 }

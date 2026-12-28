@@ -235,6 +235,8 @@ export const BOSS_SKIN: SkinnedConfig = {
     // First deathblow: down on one knee; the second life starts with a battle cry.
     rise: { clip: "battlecry", fit: 1.6, alt: ["power_up", "get_up", "idle"], warpK: 3 },
     deathblown: { clip: "finished", fit: 1.5, alt: ["stagger"] },
+    // Jinpachi's drink: a taunt gesture held open for 1.8 s.
+    drink: { clip: "taunt", fit: 1.8, alt: ["idle"] },
   },
   required: ["idle", "walk", "attack1", "combo2", "combo3", "overhead", "thrust", "leap", "block", "block_impact", "hit", "stagger", "finished"],
   locomotion: { idle: "idle", walk: "walk", back: "walk_back", left: "strafe_left", right: "strafe_right", turnLeft: "turn_left", turnRight: "turn_right", walkSpeed: 1.7, runSpeed: 99 },

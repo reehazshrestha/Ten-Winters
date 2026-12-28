@@ -410,6 +410,10 @@ export class Game {
 
   private resetActors(): void {
     this.applyBodies();
+    const prof = this.profile;
+    this.bossBody.setVariant(prof?.body ?? null);
+    this.arena.atmosphere.setMood(prof?.arena ?? null);
+    this.arena.setLanternsOut(!!prof?.arena?.lanternsOut);
     this.player.reset();
     this.boss.reset();
     this.fx.clear();
@@ -428,6 +432,7 @@ export class Game {
     this.deflectChain = 0;
     this.curseK = this.healK = this.rageK = 0;
     this.playerBody.setVisible(true);
+    this.bossBody.setVisible(true);
     this.playerBody.setGlow(null);
     this.bossBody.setGlow(null);
     this.stats.victory = false;
@@ -479,6 +484,8 @@ export class Game {
 
   toTitle(): void {
     this.go("title");
+    this.profile = null;
+    this.boss.configure(null);
     this.resetActors();
     this.stats.victory = false;
     this.boss.passive = true;
@@ -640,9 +647,6 @@ export class Game {
     DIFFICULTY.deflectPosture /= p.posture;
     DIFFICULTY.cutPostureOpen /= p.posture;
     DIFFICULTY.cutPostureArmoured /= p.posture;
-    if (p.picks) DIFFICULTY.picks.p1 = { ...p.picks };
-    this.boss.markers = p.lives;
-    if (p.opening) this.boss.queue = ["leap", ...p.opening];
   }
 
   private damageScale = 1;
@@ -653,9 +657,10 @@ export class Game {
     this.audio.start();
     this.audio.uiStart();
     applyDifficulty(this.difficulty);
+    this.applyProfile();
+    this.boss.configure(this.profile);
     this.hud.fightDifficulty(this.difficulty);
     this.resetActors();
-    this.applyProfile();
     this.go("fight");
     this.hud.showTitle(false);
     this.hud.hideEnd();
@@ -666,14 +671,19 @@ export class Game {
     this.cam.afterIntro = "free";
     this.cam.pitch = 0.12;
     this.boss.passive = false;
-    this.boss.startAttack("leap", 0.12);
+    if (!this.profile?.allowed || this.profile.allowed.includes("leap")) this.boss.startAttack("leap", 0.12);
     this.audio.setTaiko(true);
   }
 
   /** Skip the title and begin the fight immediately (tests). */
   startFight(): void {
+    this.profile = null;
+    this.hud.setBossName(BOSS_NAME.kanji, BOSS_NAME.latin);
+    this.hud.setStory(false);
     this.fightsStarted++;
     applyDifficulty(this.difficulty);
+    this.applyProfile();
+    this.boss.configure(null);
     this.hud.fightDifficulty(this.difficulty);
     this.resetActors();
     this.go("fight");
@@ -715,6 +725,7 @@ export class Game {
 
     const p = this.player;
     const b = this.boss;
+    b.cameraPos.copy(this.camera.position);
     const prompt = this.input.takePrompt();
     if (this.cutsceneOn) {
       // Cutscene on screen: only its own clock advances, whatever fight state is underneath.
@@ -1787,7 +1798,24 @@ export class Game {
         this.cam.shake(clamp(0.5 - d * 0.05, 0.1, 0.45));
       } else if (e === "recover") this.fx.dot.active = false;
       else if (e === "punish") this.stats.punishes++;
-      else if (e === "rise") {
+      else if (e === "vanish") {
+        this.bossBody.setVisible(false);
+        this.fx.feathersBurst(this.prevB.clone(), 90);
+        this.audio.crowDive();
+      } else if (e === "vanishCue") this.audio.glint();
+      else if (e === "vanishAppear") {
+        this.prevB.copy(this.boss.pos);
+        this.bossBody.setVisible(true);
+        this.fx.feathersBurst(this.boss.pos.clone(), 70);
+        this.audio.crowAppear();
+      } else if (e === "drink") {
+        this.audio.drink();
+        this.audio.gourdTick();
+      } else if (e === "sip") this.audio.sip();
+      else if (e.startsWith("teach:")) {
+        const text = this.profile?.teach?.[e.slice(6)];
+        if (text) this.hud.tip(text, 4.2);
+      } else if (e === "rise") {
         au.bossRise();
         this.fx.breakBurst(this.boss.ch.rig.chestW);
         this.cam.shake(0.35);
@@ -2014,13 +2042,29 @@ export class Game {
     this.loop.start();
   }
 
-  /** Advance deterministically: 2 fixed steps per simulated 60 Hz frame; renders once at the end. */
-  step(seconds: number): void {
+  /** Advance deterministically: 2 fixed steps per simulated 60 Hz frame; renders once at the end (unless disabled). */
+  step(seconds: number, render = true): void {
     const frames = Math.max(1, Math.round(seconds * 60));
     for (let i = 0; i < frames; i++) {
       this.fixed(FIXED_DT);
       this.fixed(FIXED_DT);
-      this.frame(1 / 60, i === frames - 1);
+      this.frame(1 / 60, render && i === frames - 1);
+    }
+  }
+
+  /** Advance gameplay only (test simulations): same fixed steps, camera updated, no world/render work. */
+  simulate(seconds: number): void {
+    const frames = Math.max(1, Math.round(seconds * 60));
+    const p = this.player;
+    const b = this.boss;
+    for (let i = 0; i < frames; i++) {
+      this.fixed(FIXED_DT);
+      this.fixed(FIXED_DT);
+      this.realTime += 1 / 60;
+      this.input.realClock = this.realTime;
+      const mouse = this.input.takeMouse();
+      this.cam.update(1 / 60, p.pos, p.ch.rig.chestW, b.pos, b.ch.rig.chestW, mouse);
+      this.camera.updateMatrixWorld(true);
     }
   }
 

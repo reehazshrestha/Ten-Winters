@@ -74,6 +74,9 @@ const CSS = /* css */ `
 #bossbar .markers img { width: 22px; height: 22px; transition: opacity 0.5s, transform 0.5s, filter 0.5s; filter: drop-shadow(0 0 4px rgba(0,0,0,0.9)); }
 #bossbar .markers img.gone { opacity: 0.18; transform: scale(0.7) rotate(25deg); filter: grayscale(1); }
 #bossbar.p2 .name { filter: drop-shadow(0 0 8px rgba(255,90,30,0.55)) drop-shadow(0 2px 6px rgba(0,0,0,0.9)); }
+/* first-time teaching line, one quiet sentence at the top of the fight layer */
+#fight .tip { position: absolute; left: 50%; top: 13vh; transform: translateX(-50%); max-width: min(78vw, 680px); text-align: center; font-size: clamp(14px, 2.1vh, 20px); letter-spacing: 0.06em; color: #f3ece0; text-shadow: 0 2px 8px rgba(0,0,0,0.95), 0 0 18px rgba(0,0,0,0.85); opacity: 0; transition: opacity 0.35s ease; pointer-events: none; }
+#fight .tip.show { opacity: 0.92; }
 /* Posture: an ink stroke that spreads from the centre; colour runs bone -> ember as it fills. */
 .posture { position: relative; width: 100%; height: 14px; margin-bottom: 4px; transition: opacity 0.4s; }
 .posture .wash, .posture .fill { position: absolute; top: 0; bottom: 0; -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-image: var(--stroke); mask-image: var(--stroke); }
@@ -250,6 +253,8 @@ const DIFFS: { id: DifficultyName; kanji: string; latin: string }[] = [
 export class Hud {
   private readonly title: HTMLElement;
   private readonly fight: HTMLElement;
+  private readonly tipEl: HTMLElement;
+  private tipT = 0;
   private readonly end: HTMLElement;
   private readonly bossbar: HTMLElement;
   private readonly bPost: HTMLElement;
@@ -384,6 +389,7 @@ export class Hud {
 
     // ---------------------------------------------------------------- fight HUD
     this.fight = el("div", "layer hidden", root);
+    this.tipEl = el("div", "tip", this.fight);
     const bb = el("div", "", this.fight);
     bb.id = "bossbar";
     this.bossbar = bb;
@@ -528,6 +534,24 @@ export class Hud {
 
   showFight(on: boolean): void {
     this.fight.classList.toggle("hidden", !on);
+    if (!on) this.clearTip();
+  }
+
+  /** One-line teaching prompt at the top of the fight layer (seconds; 0 clears). */
+  tip(text: string, seconds = 4): void {
+    if (!text || seconds <= 0) {
+      this.clearTip();
+      return;
+    }
+    this.tipEl.textContent = text;
+    this.tipEl.classList.add("show");
+    this.tipT = seconds;
+  }
+
+  private clearTip(): void {
+    this.tipT = 0;
+    this.tipEl.classList.remove("show");
+    this.tipEl.textContent = "";
   }
 
   /** The title's highlighted choice. */
@@ -597,6 +621,7 @@ export class Hud {
   hideEnd(): void {
     this.end.classList.add("hidden");
     this.end.classList.remove("show", "prompt");
+    this.clearTip();
   }
 
   /** A deathblow took a marker: `left` remain. */
@@ -651,6 +676,13 @@ export class Hud {
     boss: { health: number; posture: number; broken: boolean; markers: number; limited: boolean },
     player: { health: number; posture: number; gourd: number; rez: number; limited: boolean },
   ): void {
+    if (this.tipT > 0) {
+      this.tipT -= dt;
+      if (this.tipT <= 0) {
+        this.tipEl.classList.remove("show");
+        this.tipEl.textContent = "";
+      }
+    }
     const bh = boss.health / 100;
     const ph = player.health / 100;
     if (bh < this.lastB) this.bLagHold = 0.5;

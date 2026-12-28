@@ -5,12 +5,13 @@
  */
 import type * as THREE from "three";
 import type { Timeline } from "./animEvents";
-import type { Fighter } from "./Fighter";
+import type { BodyVariant, Fighter } from "./Fighter";
 
 export class FighterSlot implements Fighter {
   active: Fighter;
   private scene: THREE.Scene | null = null;
   private last: [string, number, number] = ["idle", 0, 0];
+  private variant: BodyVariant | null = null;
 
 
   constructor(readonly procedural: Fighter) {
@@ -43,6 +44,7 @@ export class FighterSlot implements Fighter {
     next.setVisible(true);
     this.active = next;
     (next as Fighter & { ref?: Fighter | null }).ref = next === this.procedural ? null : this.procedural;
+    next.setVariant?.(this.variant);
     next.play(this.last[0], 0, this.last[1] + this.last[2]);
     next.resetCloth();
   }
@@ -124,6 +126,11 @@ export class FighterSlot implements Fighter {
   }
   setVisible(on: boolean): void {
     this.active.setVisible(on);
+  }
+  setVariant(v: BodyVariant | null): void {
+    this.variant = v;
+    this.procedural.setVariant?.(v);
+    if (this.active !== this.procedural) this.active.setVariant?.(v);
   }
   listClips() {
     return this.active.listClips();

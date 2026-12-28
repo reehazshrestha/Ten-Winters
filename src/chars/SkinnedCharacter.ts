@@ -22,7 +22,7 @@ import { Trail } from "../fx/Trail";
 import { mergeTimelines, offsetTimeline, resolveEvents, type ClipEvents, type Segment, type Timeline } from "./animEvents";
 import type { Character } from "./Character";
 import type { Cloth, Sphere } from "./Cloth";
-import type { Fighter, FighterRig } from "./Fighter";
+import type { BodyVariant, Fighter, FighterRig } from "./Fighter";
 import type { ClipSpec, SkinnedConfig, Socket } from "./skinnedConfig";
 
 const _v = new THREE.Vector3();
@@ -175,6 +175,12 @@ export class SkinnedCharacter implements Fighter {
   private readonly rimBase = new THREE.Color();
   readonly rimColor = new THREE.Color();
   readonly glowBody = { value: 0 };
+  /** Story body variant state (base material colours / root scale; gear groups; hidden cloth). */
+  private readonly baseMats = new Map<THREE.MeshStandardMaterial, THREE.Color>();
+  private readonly baseRootScale = new THREE.Vector3(1, 1, 1);
+  private readonly gear = { helmet: [] as THREE.Object3D[], horns: [] as THREE.Object3D[], menpo: [] as THREE.Object3D[] };
+  private readonly hiddenCloths = new Set<number>();
+  private shown = true;
 
   /** Glow over the body: `color` × `k` added to the rim, `body` spreads it from the edges inward. */
   setGlow(color: THREE.Color | null, k = 0, body = 0): void {
@@ -299,6 +305,15 @@ export class SkinnedCharacter implements Fighter {
     this.sockQ.copy(this.swordSocket.quaternion);
     const sword = source.part("sword");
     if (sword) for (const c of sword.children) this.swordSocket.add(c.clone());
+    const matClones = new Map<THREE.Material, THREE.Material>();
+    const ownMaterial = (m: THREE.Material): THREE.Material => {
+      let c = matClones.get(m);
+      if (!c) {
+        c = m.clone();
+        matClones.set(m, c);
+      }
+      return c;
+    };
     for (const a of cfg.attach) {
       const p = source.part(a.part);
       if (!p) continue;
@@ -306,6 +321,11 @@ export class SkinnedCharacter implements Fighter {
       const g = p.clone();
       g.position.set(0, 0, 0);
       g.rotation.set(0, 0, 0);
+      g.traverse((m) => {
+        const mesh = m as THREE.Mesh;
+        if (mesh.isMesh) mesh.material = Array.isArray(mesh.material) ? mesh.material.map((x) => ownMaterial(x)) : ownMaterial(mesh.material);
+        if (m.name === "helmet" || m.name === "horns" || m.name === "menpo") this.gear[m.name].push(m);
+      });
       if (cfg.clothTint !== undefined && a.part === "scarfWrap")
         g.traverse((m) => {
           if ((m as THREE.Mesh).isMesh) (m as THREE.Mesh).material = tinted((m as THREE.Mesh).material as THREE.MeshStandardMaterial, cfg.clothTint!);
@@ -332,6 +352,8 @@ export class SkinnedCharacter implements Fighter {
     }
     for (let i = 0; i < 5; i++) this.colliders.push({ c: new THREE.Vector3(), r: 0.12 });
     this.rig.root.traverse((o) => (o.castShadow = true));
+    this.baseRootScale.copy(this.rig.root.scale);
+    this.collectBaseMaterials();
     // Blade analysis + time warps up front (they pose the mixer; never mid-fight).
     for (const n of new Set([...Object.keys(cfg.clips), ...Object.keys(cfg.plans ?? {})])) {
       this.warpFor(n);
@@ -1421,9 +1443,42 @@ export class SkinnedCharacter implements Fighter {
   }
 
   setVisible(on: boolean): void {
-    this.rig.root.visible = on;
-    for (const c of this.cloths) c.cloth.mesh.visible = on;
-    this.trail.mesh.visible = on && this.trail.mesh.visible;
+    this.shown = on;
+    this.applyVisibility();
+  }
+
+  private applyVisibility(): void {
+    this.rig.root.visible = this.shown;
+    for (let i = 0; i < this.cloths.length; i++) this.cloths[i].cloth.mesh.visible = this.shown && !this.hiddenCloths.has(i);
+    this.trail.mesh.visible = this.shown && this.trail.mesh.visible;
+  }
+
+  private collectBaseMaterials(): void {
+    const add = (m: THREE.Material) => {
+      const sm = m as THREE.MeshStandardMaterial;
+      if (sm.isMeshStandardMaterial && !this.baseMats.has(sm)) this.baseMats.set(sm, sm.color.clone());
+    };
+    this.model.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      // The katana stays steel; the variant tint is for armour, cloth and body.
+      for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === this.swordSocket) return;
+      for (const m of [mesh.material].flat()) add(m);
+    });
+    for (const c of this.cloths) for (const m of [c.cloth.mesh.material].flat()) add(m);
+  }
+
+  /** Story variant on a skinned body: height, missing gear, hidden cape and cloth tint. */
+  setVariant(v: BodyVariant | null): void {
+    this.rig.root.scale.copy(this.baseRootScale).multiplyScalar(v?.height ?? 1);
+    for (const o of this.gear.helmet) o.visible = !v?.noHelmet;
+    for (const o of this.gear.horns) o.visible = !v?.noHelmet && !v?.noHorns;
+    for (const o of this.gear.menpo) o.visible = !v?.noMenpo;
+    this.hiddenCloths.clear();
+    if (v?.noCape) this.hiddenCloths.add(0);
+    const t = v?.tint ?? [1, 1, 1];
+    for (const [mat, base] of this.baseMats) mat.color.setRGB(base.r * t[0], base.g * t[1], base.b * t[2]);
+    this.applyVisibility();
   }
 
   /** Debug: move the katana socket live (metres / radians in the hand bone's frame). */

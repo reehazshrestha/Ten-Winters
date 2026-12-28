@@ -10,6 +10,7 @@ import { PROCEDURAL_BOSS } from "./animEvents";
 import { Cloth } from "./Cloth";
 import { Character } from "./Character";
 import { Clip, pose, type Pose } from "./Pose";
+import type { BodyVariant } from "./Fighter";
 import type { RigDims } from "./Rig";
 import { std } from "./parts";
 import { buildGeneral } from "./generalBuild";
@@ -125,6 +126,11 @@ const FALLEN = pose(KNEEL, {
   lhand: [-0.3, 0.75, 0.35],
 });
 const BLOCKED = pose(GUARD, { grip: [0.24, 1.22, 0.28], chestPitch: -0.06, lean: -0.06 });
+// Jinpachi's drink: he turns aside, lifts a gourd, head back for a sip, and lowers it — open the
+// whole gesture to a cut.
+const DRINK_LIFT = pose(S, { lhand: [-0.04, 1.62, 0.34], head: 0.06, chestPitch: -0.02, two: 0.15, grip: [0.3, 1.24, 0.2] });
+const DRINK_SIP = pose(DRINK_LIFT, { lhand: [-0.02, 1.82, 0.24], head: 0.22, chestPitch: -0.08 });
+const DRINK_LOWER = pose(DRINK_LIFT, { lhand: [-0.05, 1.38, 0.32], head: 0.04 });
 
 // Perilous sweep: drops low, blade out to his right, then scythes across the ankles to his left.
 const SW_WIND = pose(S, { hipY: -0.36, chestYaw: -0.8, hipYaw: -0.2, chestPitch: 0.3, grip: [0.55, 0.62, -0.05], dir: [1, -0.25, -0.35], two: 0.6, head: -0.2, footL: [-0.24, 0, 0.3], footR: [0.26, 0, -0.26] });
@@ -188,6 +194,10 @@ export class General extends Character {
   protected readonly events = PROCEDURAL_BOSS;
   private readonly sode: THREE.Group[] = [];
   private readonly skirt: { g: THREE.Group; side: number; ang: number }[] = [];
+  private helmet: THREE.Group | null = null;
+  private horns: THREE.Group | null = null;
+  private menpo: THREE.Group | null = null;
+  private readonly baseMats = new Map<THREE.MeshStandardMaterial, THREE.Color>();
 
   constructor() {
     const clips: Record<string, Clip> = {
@@ -265,6 +275,7 @@ export class General extends Character {
       whiff: new Clip("whiff", [k(0, G_MISS), k(0.5, pose(G_MISS, { hipY: -0.2 })), k(0.9, S)]),
       rise: new Clip("rise", [k(0, KNEEL), k(0.5, RISE_UP), k(0.9, RISE_ROAR), k(1.2, pose(RISE_ROAR, { head: -0.2 })), k(1.6, S)]),
       deathblown: new Clip("deathblown", [k(0, KNEEL), k(0.16, ARCH), k(0.8, pose(ARCH, { chestPitch: -0.42 })), k(1.2, KNEEL2), k(1.5, KNEEL2)]),
+      drink: new Clip("drink", [k(0, S), k(0.45, DRINK_LIFT), k(0.8, DRINK_SIP), k(1.25, DRINK_LIFT), k(1.55, DRINK_LOWER), k(1.8, S)]),
     };
     super(GENERAL_DIMS, clips.idle, 0xff6a3a, 1.0);
     this.clips = clips;
@@ -276,6 +287,9 @@ export class General extends Character {
     const parts = buildGeneral(r, GENERAL_DIMS);
     this.sode.push(...parts.sode);
     this.skirt.push(...parts.skirt);
+    this.helmet = parts.helmet;
+    this.horns = parts.horns;
+    this.menpo = parts.menpo;
 
     // ---------------------------------------------------------------- cape (cloth)
     const capeTex = capeTexture();
@@ -299,7 +313,28 @@ export class General extends Character {
     for (let i = 0; i < 6; i++) this.colliders.push({ c: new THREE.Vector3(), r: 0.1 });
     r.root.traverse((o) => {
       o.castShadow = true;
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      for (const mat of [mesh.material].flat()) {
+        const sm = mat as THREE.MeshStandardMaterial;
+        if (sm.isMeshStandardMaterial && !this.baseMats.has(sm)) this.baseMats.set(sm, sm.color.clone());
+      }
     });
+  }
+
+  /** Story variant: height, missing gear, hidden cape and a cloth tint; null restores the general. */
+  setVariant(v: BodyVariant | null): void {
+    const r = this.rig;
+    r.root.scale.setScalar(GENERAL_DIMS.scale * (v?.height ?? 1));
+    const noHelmet = !!v?.noHelmet;
+    if (this.helmet) this.helmet.visible = !noHelmet;
+    if (this.horns) this.horns.visible = !noHelmet && !v?.noHorns;
+    if (this.menpo) this.menpo.visible = !v?.noMenpo;
+    this.hiddenCloths.clear();
+    if (v?.noCape) this.hiddenCloths.add(0);
+    const tint = v?.tint ?? [1, 1, 1];
+    for (const [mat, base] of this.baseMats) mat.color.setRGB(base.r * tint[0], base.g * tint[1], base.b * tint[2]);
+    this.applyVisibility();
   }
 
   part(name: string): THREE.Object3D | null {
