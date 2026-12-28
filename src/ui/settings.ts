@@ -1,0 +1,288 @@
+/**
+ * Settings screen (home menu, or the O key anywhere): tabbed, game-style rows for graphics, display,
+ * audio and controls. Stored in localStorage. The game pauses while it is open.
+ */
+import type { Game } from "../game/Game";
+import { CONTROLS } from "./Hud";
+
+export interface Settings {
+  preset: "auto" | "low" | "medium" | "high" | "ultra" | "custom";
+  /** 0 = automatic, otherwise a fraction of the window size. */
+  resolution: number;
+  smaa: "low" | "medium" | "high";
+  shadows: 0 | 1024 | 2048 | 4096;
+  ao: boolean;
+  bloom: boolean;
+  godRays: boolean;
+  film: boolean;
+  lanterns: boolean;
+  snow: number;
+  brightness: number;
+  shake: number;
+  sensitivity: number;
+  master: number;
+  music: number;
+  effects: number;
+  showFps: boolean;
+}
+
+type Graphics = Pick<Settings, "resolution" | "smaa" | "shadows" | "ao" | "bloom" | "godRays" | "film" | "lanterns" | "snow">;
+
+export const PRESETS: Record<"low" | "medium" | "high" | "ultra", Graphics> = {
+  low: { resolution: 0, smaa: "low", shadows: 1024, ao: false, bloom: true, godRays: false, film: false, lanterns: false, snow: 0.35 },
+  medium: { resolution: 0, smaa: "medium", shadows: 1024, ao: false, bloom: true, godRays: true, film: true, lanterns: true, snow: 0.7 },
+  high: { resolution: 0, smaa: "medium", shadows: 2048, ao: true, bloom: true, godRays: true, film: true, lanterns: true, snow: 1 },
+  ultra: { resolution: 1.25, smaa: "high", shadows: 4096, ao: true, bloom: true, godRays: true, film: true, lanterns: true, snow: 1 },
+};
+
+const KEY = "ten-winters.settings";
+
+/** Starting preset from what the browser says about the GPU; the player can override it. */
+export function detectPreset(renderer: string): "low" | "medium" | "high" {
+  if (/swiftshader|llvmpipe|software|mali|adreno|powervr/i.test(renderer)) return "low";
+  if (/rtx|radeon rx|apple m\d|arc a\d|geforce gtx 1[0-9]{3}/i.test(renderer)) return "high";
+  return "medium";
+}
+
+function defaults(renderer: string): Settings {
+  return { preset: "auto", ...PRESETS[detectPreset(renderer)], brightness: 1, shake: 1, sensitivity: 1, master: 1, music: 1, effects: 1, showFps: false };
+}
+
+/** Stored values are untrusted: keep only known keys of the right type and within range. */
+function load(renderer: string): Settings {
+  const out = defaults(renderer);
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, unknown>;
+    for (const k of Object.keys(out) as (keyof Settings)[]) if (typeof raw[k] === typeof out[k]) (out as unknown as Record<string, unknown>)[k] = raw[k];
+  } catch {
+    // Corrupt or blocked storage: defaults.
+  }
+  if (out.preset === "auto") Object.assign(out, PRESETS[detectPreset(renderer)]);
+  return out;
+}
+
+type Key = keyof Settings;
+type Row =
+  | { k: Key; label: string; help: string; options: [string | number | boolean, string][] }
+  | { k: Key; label: string; help: string; min: number; max: number };
+
+const ON_OFF: [boolean, string][] = [[false, "Off"], [true, "On"]];
+const TABS: { name: string; rows: Row[] }[] = [
+  {
+    name: "Graphics",
+    rows: [
+      { k: "preset", label: "Quality preset", help: "Auto picks one for your graphics chip. Changing any graphics row switches to Custom.", options: [["auto", "Auto"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["ultra", "Ultra"], ["custom", "Custom"]] },
+      { k: "shadows", label: "Shadows", help: "Sharpness of moon and lantern shadows.", options: [[0, "Off"], [1024, "Low"], [2048, "High"], [4096, "Ultra"]] },
+      { k: "ao", label: "Contact shadows", help: "Soft shading where things touch. The most expensive effect.", options: ON_OFF },
+      { k: "lanterns", label: "Lantern lighting", help: "Warm light cast by the lanterns.", options: ON_OFF },
+      { k: "bloom", label: "Glow", help: "Halo around bright lights and sparks.", options: ON_OFF },
+      { k: "godRays", label: "Moon rays", help: "Light shafts from the moon.", options: ON_OFF },
+      { k: "film", label: "Film effects", help: "Grain and lens effects.", options: ON_OFF },
+      { k: "snow", label: "Snowfall", help: "How many snowflakes are drawn.", min: 0.1, max: 1 },
+    ],
+  },
+  {
+    name: "Display",
+    rows: [
+      { k: "resolution", label: "Render resolution", help: "Automatic lowers it when the frame rate drops.", options: [[0, "Automatic"], [0.5, "50%"], [0.65, "65%"], [0.75, "75%"], [1, "100%"], [1.25, "125%"]] },
+      { k: "smaa", label: "Edge smoothing", help: "Removes jagged edges.", options: [["low", "Low"], ["medium", "Medium"], ["high", "High"]] },
+      { k: "brightness", label: "Brightness", help: "Raise it if the night is too dark on your screen.", min: 0.7, max: 1.5 },
+      { k: "showFps", label: "Frame rate counter", help: "Frames per second and render size, top left.", options: ON_OFF },
+    ],
+  },
+  {
+    name: "Audio",
+    rows: [
+      { k: "master", label: "Master volume", help: "M mutes everything at any time.", min: 0, max: 1.2 },
+      { k: "music", label: "Music", help: "Taiko and flute.", min: 0, max: 1.5 },
+      { k: "effects", label: "Effects", help: "Swords, impacts and voices.", min: 0, max: 1.2 },
+    ],
+  },
+  {
+    name: "Controls",
+    rows: [
+      { k: "sensitivity", label: "Mouse sensitivity", help: "How fast the camera turns.", min: 0.3, max: 2 },
+      { k: "shake", label: "Camera shake", help: "Shake on heavy hits.", min: 0, max: 1 },
+    ],
+  },
+];
+
+const CSS = `
+#settings{position:fixed;inset:0;z-index:60;display:none;flex-direction:column;padding:6vh 8vw 3vh;box-sizing:border-box;color:#ece2d6;font:16px/1.4 Georgia,serif;background:linear-gradient(100deg,rgba(5,5,9,.96) 0%,rgba(9,8,13,.9) 60%,rgba(20,8,8,.78) 100%);user-select:none}
+#settings.open{display:flex}
+#settings h2{margin:0;font-weight:400;font-size:clamp(24px,4.5vh,40px);letter-spacing:.4em}
+#settings nav{display:flex;gap:4px;margin:2.5vh 0 1.5vh;border-bottom:1px solid rgba(236,226,214,.18)}
+#settings nav button{background:none;border:0;border-bottom:3px solid transparent;color:#8f877d;font:inherit;letter-spacing:.22em;text-transform:uppercase;font-size:13px;padding:8px 18px;cursor:pointer}
+#settings nav button.on{color:#fff;border-bottom-color:#c0261a}
+#settings .list{flex:1;overflow:auto;max-width:760px}
+#settings .row{display:flex;justify-content:space-between;align-items:center;gap:16px;min-height:clamp(32px,5.2vh,46px);padding:0 16px;border-left:3px solid transparent;border-bottom:1px solid rgba(236,226,214,.07)}
+#settings .row.on{border-left-color:#c0261a;background:linear-gradient(90deg,rgba(192,38,26,.28),rgba(192,38,26,0) 85%)}
+#settings .val{display:flex;align-items:center;gap:10px;width:250px;justify-content:space-between}
+#settings .val button{background:none;border:0;color:#c8955c;font-size:14px;padding:4px 10px;cursor:pointer}
+#settings .val button:hover{color:#fff}
+#settings .val span{flex:1;text-align:center}
+#settings input[type=range]{flex:1;accent-color:#c0261a}
+#settings .val output{width:48px;text-align:right;font-size:14px;color:#c8955c}
+#settings .help{min-height:2.8em;max-width:760px;margin:1.2vh 0;color:#a89f93;font-size:14px;font-style:italic}
+#settings .binds{display:grid;grid-template-columns:auto 1fr;gap:4px 18px;margin:2vh 16px;font-size:14px}
+#settings .binds b{color:#c8955c;font-weight:400}
+#settings footer{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:12px;color:#8f877d}
+#settings footer button{background:none;border:1px solid rgba(236,226,214,.25);color:#ece2d6;font:13px Georgia,serif;letter-spacing:.1em;padding:7px 16px;cursor:pointer}
+#settings footer button:hover{border-color:#c0261a;background:rgba(192,38,26,.2)}
+#settings footer span{margin-left:auto}
+#fps{position:fixed;top:14px;left:14px;z-index:50;font:12px monospace;color:#9f9;pointer-events:none}
+`;
+
+export function mountSettings(game: Game): { open(): void } {
+  const renderer = game.rendererName;
+  let s = load(renderer);
+
+  const style = document.createElement("style");
+  style.textContent = CSS;
+  const panel = document.createElement("div");
+  panel.id = "settings";
+  const fps = document.createElement("div");
+  fps.id = "fps";
+  document.head.append(style);
+  document.body.append(panel, fps);
+
+  const apply = () => {
+    game.applySettings(s);
+    try {
+      localStorage.setItem(KEY, JSON.stringify(s));
+    } catch {
+      // Settings still apply for this visit.
+    }
+  };
+
+  let tab = 0;
+  let row = 0;
+
+  const label = (r: Extract<Row, { options: unknown }>) => {
+    const text = r.options.find(([v]) => v === s[r.k])?.[1] ?? String(s[r.k]);
+    return r.k === "preset" && s.preset === "auto" ? `Auto (${detectPreset(renderer)})` : text;
+  };
+
+  const draw = () => {
+    const rows = TABS[tab].rows;
+    panel.innerHTML = `<h2>SETTINGS</h2>
+<nav>${TABS.map((t, i) => `<button data-tab="${i}" class="${i === tab ? "on" : ""}">${t.name}</button>`).join("")}</nav>
+<div class="list">${rows
+      .map(
+        (r, i) =>
+          `<div class="row${i === row ? " on" : ""}" data-row="${i}"><div>${r.label}</div><div class="val">${
+            "options" in r
+              ? `<button data-step="-1">◀</button><span>${label(r)}</span><button data-step="1">▶</button>`
+              : `<input type="range" min="${r.min}" max="${r.max}" step="0.05" value="${s[r.k]}"><output>${Math.round(Number(s[r.k]) * 100)}%</output>`
+          }</div></div>`,
+      )
+      .join("")}${TABS[tab].name === "Controls" ? `<div class="binds">${CONTROLS.map(([k, l]) => `<b>${k}</b><span>${l}</span>`).join("")}</div>` : ""}</div>
+<div class="help">${rows[row].help}</div>
+<footer><button data-a="close">Back</button><button data-a="reset">Reset to default</button><button data-a="full">Full screen</button><span>↑↓ select · ←→ change · Q / E tab · Esc back</span></footer>`;
+  };
+
+  const set = (r: Row, value: string | number | boolean) => {
+    (s as unknown as Record<string, unknown>)[r.k] = value;
+    if (r.k === "preset") {
+      if (value !== "custom") Object.assign(s, PRESETS[value === "auto" ? detectPreset(renderer) : (value as keyof typeof PRESETS)]);
+    } else if (r.k in PRESETS.low) s.preset = "custom";
+    apply();
+  };
+
+  const step = (by: number) => {
+    const r = TABS[tab].rows[row];
+    if ("options" in r) {
+      // "Custom" is a result of editing, not something to pick.
+      const list = r.options.filter(([v]) => v !== "custom");
+      const i = list.findIndex(([v]) => v === s[r.k]);
+      set(r, list[(i + by + list.length) % list.length][0]);
+    } else set(r, Math.round(Math.min(r.max, Math.max(r.min, Number(s[r.k]) + by * 0.05)) * 100) / 100);
+    draw();
+  };
+
+  const goTab = (i: number) => {
+    tab = (i + TABS.length) % TABS.length;
+    row = 0;
+    draw();
+  };
+
+  const select = (i: number) => {
+    row = i;
+    panel.querySelectorAll(".row").forEach((el, n) => el.classList.toggle("on", n === i));
+    panel.querySelector(".help")!.textContent = TABS[tab].rows[i].help;
+  };
+
+  let open = false;
+  const toggle = (next = !open) => {
+    open = next;
+    panel.classList.toggle("open", open);
+    if (open) {
+      row = 0;
+      draw();
+      document.exitPointerLock?.();
+      game.pause();
+    } else game.resume();
+  };
+
+  panel.addEventListener("input", (e) => {
+    const el = e.target as HTMLInputElement;
+    const line = el.closest<HTMLElement>(".row");
+    if (!line) return;
+    select(Number(line.dataset.row));
+    set(TABS[tab].rows[row], Number(el.value));
+    el.nextElementSibling!.textContent = `${Math.round(Number(el.value) * 100)}%`;
+  });
+  panel.addEventListener("mouseover", (e) => {
+    const line = (e.target as HTMLElement).closest<HTMLElement>(".row");
+    if (line) select(Number(line.dataset.row));
+  });
+  panel.addEventListener("click", (e) => {
+    const el = e.target as HTMLElement;
+    const line = el.closest<HTMLElement>(".row");
+    if (el.dataset.tab) goTab(Number(el.dataset.tab));
+    else if (el.dataset.step && line) {
+      row = Number(line.dataset.row);
+      step(Number(el.dataset.step));
+    } else if (el.dataset.a === "close") toggle(false);
+    else if (el.dataset.a === "reset") {
+      s = defaults(renderer);
+      apply();
+      draw();
+    } else if (el.dataset.a === "full") void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
+  });
+
+  // Capture phase: while the screen is open the game must not see input.
+  for (const type of ["keydown", "keyup", "mousedown", "mouseup"] as const)
+    window.addEventListener(
+      type,
+      (e) => {
+        const code = (e as KeyboardEvent).code;
+        if (!open) {
+          if (type === "keydown" && code === "KeyO" && !(e as KeyboardEvent).repeat) {
+            e.stopImmediatePropagation();
+            toggle(true);
+          }
+          return;
+        }
+        // Stop the other menus' capture handlers too.
+        e.stopImmediatePropagation();
+        if (type !== "keydown") return;
+        e.preventDefault();
+        const n = TABS[tab].rows.length;
+        if (code === "Escape" || code === "KeyO") toggle(false);
+        else if (code === "ArrowUp" || code === "KeyW") select((row + n - 1) % n);
+        else if (code === "ArrowDown" || code === "KeyS") select((row + 1) % n);
+        else if (code === "ArrowLeft" || code === "KeyA") step(-1);
+        else if (code === "ArrowRight" || code === "KeyD") step(1);
+        else if (code === "KeyQ") goTab(tab - 1);
+        else if (code === "KeyE" || code === "Tab") goTab(tab + 1);
+      },
+      true,
+    );
+
+  setInterval(() => {
+    fps.textContent = s.showFps ? `${Math.round(game.fps)} fps · ${game.renderSize}` : "";
+  }, 500);
+  apply();
+  return { open: () => toggle(true) };
+}
