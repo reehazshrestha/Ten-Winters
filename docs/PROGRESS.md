@@ -55,3 +55,15 @@ One entry per plan step in `docs/05-PLAN.md`. Agent name is the model that did t
   - `DUEL_URL=http://localhost:5410/ node tools/combat.mjs`: `ALL PASS (19)`.
   - `DUEL_URL=http://localhost:5410/ node tools/mech.mjs`: `ALL PASS`.
 - **Not run:** real phone/touch (not part of this step); human playthrough of all three bosses and their teach/drink/vanish animations watched by eye (verified by simulation and typechecked hooks); voice lines and SFX/music work are later steps.
+## Step 5: Voice generation and voice bus
+- **Agent:** DeepSeek 4.1 Flash 12-14
+- **Done:**
+  - `tools/voice/make_voices.py`: offline generator reading `docs/dialogue.json`, synthesising with Kokoro-82M (Apache 2.0, preset voices) and writing `public/audio/voice/<id>.ogg` (mono 24 kHz OGG Vorbis, ffmpeg `loudnorm=I=-18:TP=-1.5:LRA=11`). Speaker settings from `docs/04-VOICE-AND-AUDIO.md`: REN `am_michael`/a/1.0; MASATORA `am_fenrir`/a/0.88 with pitch down 8% + short reverb; JINPACHI `bm_george`/b/0.92 with slight low boost; KAGEMARU `am_fenrir`/a/0.98 low-pass 5 kHz; NARRATOR and HOSHINO `bm_george`/b/0.85 with more reverb. Supports `--force` and `--only id,...`; writes `public/audio/CREDITS.md` with the model, voice and settings for every file.
+  - Generated all 44 ids (33 cutscene lines plus 11 `b_*` barks), 1.1 MB total. Documented the Python 3.12 + `torch==2.7.1+cpu` setup in the script and git-ignored `.venv-voice/`.
+  - `src/audio/mix.ts`: `setLevels` now scales the voice bus with the Effects slider (the existing voice bus, ducking and subtitle timing in `Audio.sayLine`/`cutscene.ts` were already in place from Step 2).
+- **Checked:**
+  - All 44 ids in `docs/dialogue.json` have `public/audio/voice/<id>.ogg`; every file probed with ffprobe for a valid 0.25–30 s duration.
+  - `npm run build` passed.
+  - Browser check against preview (port 5410): Story Mode started C00 and fetched `/audio/voice/c00_01.ogg`, decoded and playing on the voice bus (line duration 7.86 s, scene duck 0.4 ≈ −8 dB), subtitle shown; holding Enter skipped to the fight and stopped the line; setting Effects to 0.5 scaled the voice bus from 0.5 to 0.25; zero console/page errors.
+  - `tools/combat.mjs`: `ALL PASS (19)`. `tools/mech.mjs`: `ALL PASS`.
+- **Not run:** human listening pass over all 44 lines for pronunciation/emotion (Kokoro has no emotion control, so shouted lines are expected flat; Chatterbox comparison not done); real phone/touch; the `b_*` bark files are generated but not yet triggered by in-game events; SFX layering and music changes are Step 6.

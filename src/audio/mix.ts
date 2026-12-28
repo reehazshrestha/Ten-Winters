@@ -129,6 +129,7 @@ export class Mix {
     this.master.gain.value = LEVELS.master * master;
     this.music.gain.value = LEVELS.music * music;
     this.sfx.gain.value = LEVELS.sfx * effects;
+    this.voice.gain.value = LEVELS.voice * effects;
   }
 
   setMuted(m: boolean): void {
