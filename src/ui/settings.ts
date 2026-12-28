@@ -3,6 +3,7 @@
  * audio and controls. Stored in localStorage. The game pauses while it is open.
  */
 import type { Game } from "../game/Game";
+import type { TimeOfDay, Weather } from "../world/Atmosphere";
 import { CONTROLS } from "./Hud";
 
 export interface Settings {
@@ -24,6 +25,8 @@ export interface Settings {
   music: number;
   effects: number;
   showFps: boolean;
+  timeOfDay: TimeOfDay | "auto";
+  weather: Weather | "auto";
 }
 
 type Graphics = Pick<Settings, "resolution" | "smaa" | "shadows" | "ao" | "bloom" | "godRays" | "film" | "lanterns" | "snow">;
@@ -45,7 +48,7 @@ export function detectPreset(renderer: string): "low" | "medium" | "high" {
 }
 
 function defaults(renderer: string): Settings {
-  return { preset: "auto", ...PRESETS[detectPreset(renderer)], brightness: 1, shake: 1, sensitivity: 1, master: 1, music: 1, effects: 1, showFps: false };
+  return { preset: "auto", ...PRESETS[detectPreset(renderer)], brightness: 1, shake: 1, sensitivity: 1, master: 1, music: 1, effects: 1, showFps: false, timeOfDay: "auto", weather: "auto" };
 }
 
 /** Stored values are untrusted: keep only known keys of the right type and within range. */
@@ -79,6 +82,13 @@ const TABS: { name: string; rows: Row[] }[] = [
       { k: "godRays", label: "Moon rays", help: "Light shafts from the moon.", options: ON_OFF },
       { k: "film", label: "Film effects", help: "Grain and lens effects.", options: ON_OFF },
       { k: "snow", label: "Snowfall", help: "How many snowflakes are drawn.", min: 0.1, max: 1 },
+    ],
+  },
+  {
+    name: "World",
+    rows: [
+      { k: "timeOfDay", label: "Time of day", help: "Auto moves through night, dawn, day and dusk as you fight.", options: [["auto", "Auto"], ["night", "Night (moon)"], ["dawn", "Dawn"], ["day", "Day (sun)"], ["dusk", "Dusk"]] },
+      { k: "weather", label: "Weather", help: "Auto changes with the time of day.", options: [["auto", "Auto"], ["snow", "Snow"], ["blizzard", "Blizzard"], ["rain", "Rain"], ["clear", "Clear"]] },
     ],
   },
   {

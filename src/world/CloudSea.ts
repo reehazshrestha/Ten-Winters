@@ -9,6 +9,7 @@
  * tops and dark undersides without a normal pass.
  */
 import * as THREE from "three";
+import { SKY } from "./Atmosphere";
 import { SUN_DIR } from "./materials";
 
 export const CLOUD_Y = -20;
@@ -51,6 +52,7 @@ uniform vec3 uMoon;
 uniform vec2 uWind;
 uniform float uBlood;
 varying vec3 vW;
+uniform vec3 uCloudTint;
 ${NOISE}
 ${HORIZON_GLSL}
 float cloudH(vec2 p) {
@@ -108,7 +110,7 @@ void main() {
   c = mix(c, nightHorizon(v, uMoon), haze);
   // Finisher: the world drains toward ink and blood.
   c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * vec3(1.2, 0.5, 0.45), uBlood * 0.6);
-  gl_FragColor = vec4(c, 1.0);
+  gl_FragColor = vec4(c * uCloudTint, 1.0);
 }`;
 
 const WISP_FRAG = /* glsl */ `
@@ -119,6 +121,7 @@ uniform float uAlpha;
 uniform float uScale;
 uniform float uInner;
 varying vec3 vW;
+uniform vec3 uCloudTint;
 ${NOISE}
 ${HORIZON_GLSL}
 void main() {
@@ -132,7 +135,7 @@ void main() {
   vec3 c = mix(vec3(0.05, 0.065, 0.1), vec3(0.2, 0.23, 0.29), toMoon) * (0.7 + n * 0.5);
   float dist = length(vW - cameraPosition);
   c = mix(c, nightHorizon(d, uMoon), 1.0 - exp(-dist * 0.003));
-  gl_FragColor = vec4(c, a);
+  gl_FragColor = vec4(c * uCloudTint, a);
 }`;
 
 export class CloudSea {
@@ -144,6 +147,7 @@ export class CloudSea {
     const wind = new THREE.Vector2(-0.006, 0.0025);
     this.sea = new THREE.ShaderMaterial({
       uniforms: {
+        uCloudTint: SKY.uCloudTint,
         uTime: { value: 0 },
         uMoon: { value: SUN_DIR.clone() },
         uWind: { value: wind },
@@ -164,6 +168,7 @@ export class CloudSea {
     const wisp = (y: number, size: number, alpha: number, scale: number, inner: number) => {
       const mat = new THREE.ShaderMaterial({
         uniforms: {
+        uCloudTint: SKY.uCloudTint,
           uTime: { value: 0 },
           uMoon: { value: SUN_DIR.clone() },
           uWind: { value: new THREE.Vector2(-0.02, 0.009) },

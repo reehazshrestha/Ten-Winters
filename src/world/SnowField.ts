@@ -6,7 +6,7 @@
  * bare. That breaks the one repeating tile pattern into a landscape.
  *
  * Gameplay floor is y = 0 (tile crests are at ~+0.08, channels at ~-0.08). The snow is capped
- * low over the middle of the roof so feet sink at most ankle-deep where the fighting happens.
+ * low over the roof, and the mesh is then trodden flat on the fighting floor so feet stay on top.
  */
 import * as THREE from "three";
 import { rng } from "../core/math";
@@ -84,6 +84,13 @@ export function makeSnowField(source: THREE.MeshStandardMaterial | null): THREE.
   }
   geo.setAttribute("uv1", uv.clone());
   geo.computeVertexNormals();
+  // Fighters stand at y = 0: tread the drifts down on the fighting floor. Done after the normals,
+  // so the wind-carved relief still shades while no one's shins disappear into it.
+  for (let i = 0; i < pos.count; i++) {
+    const out = sstep(10.8, 12, Math.max(Math.abs(pos.getX(i)), Math.abs(pos.getZ(i))));
+    const y = pos.getY(i);
+    pos.setY(i, Math.min(y, 0.015) * (1 - out) + y * out);
+  }
   const mat = source ? source.clone() : new THREE.MeshStandardMaterial();
   mat.name = "snowfield";
   mat.color.setRGB(0.6, 0.66, 0.78);

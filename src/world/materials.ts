@@ -62,8 +62,8 @@ export function installFog(): void {
   fogFactor = max(fogFactor, mist * 0.97);
   float fogSun = pow(max(dot(fogD, ${v3(SUN_DIR)}), 0.0), 4.0);
   // Moon glow in the falling snow: a cold silver band toward it, a brighter core round it.
-  vec3 fogC = mix(fogColor, vec3(0.085, 0.105, 0.15), fogSun * 0.8) + vec3(0.1, 0.12, 0.16) * pow(fogSun, 8.0);
-  fogC = mix(fogC, vec3(0.06, 0.075, 0.11), mist * (1.0 - smoothstep(-6.0, -1.0, fogH)));
+  vec3 fogC = fogColor + vec3(0.065, 0.08, 0.11) * fogSun + vec3(0.1, 0.12, 0.16) * pow(fogSun, 8.0);
+  fogC = mix(fogC, fogColor + vec3(0.055, 0.068, 0.095), mist * (1.0 - smoothstep(-6.0, -1.0, fogH)));
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogC, fogFactor);
 #endif`;
   installSkinRim();

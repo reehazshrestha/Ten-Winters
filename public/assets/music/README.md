@@ -1,7 +1,7 @@
 # Your own soundtrack
 
-Put a music file you have the right to use here as `theme.ogg` (or `theme.mp3`). It plays in fights and
-cutscenes instead of the synth taiko. No file is shipped, and this folder is git-ignored.
+Put a music file you have the right to use here as `theme.ogg` (or `theme.mp3`). It plays in the background on
+the menu, in fights and in cutscenes instead of the synth taiko. No file is shipped, and this folder is git-ignored.
 
 To use only the best part, add `theme.json` with start and end times in seconds:
 

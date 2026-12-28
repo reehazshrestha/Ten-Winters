@@ -47,5 +47,14 @@ Do not claim 60 fps without measuring it on this laptop.
 The owner wants Ludwig Göransson's "Sirens" (The Odyssey soundtrack, Universal, all rights reserved). It is not downloaded or included: publishing it needs a licence. The game plays whatever the owner puts in `public/assets/music/` (see its README; git-ignored), with separate fight and cutscene sections. Cutscene voice lines are DeepSeek's task: play them from `src/story/story.ts` `show()` and duck the music with `game.audio.setDuck` while a line plays.
 
 ## Animation notes
-Player `block`, `block_impact`, `finisher`, `deathblow` are hand-authored in `tools/retarget_hero.mjs` (edit the keys there and re-run). The enemy's deflected reaction is the `stumble` clip; arm IK is released over 0.22 s (`releaseArms`).
-`relaxWrists` in the same script caps wrist bend for every player clip; `MAX_WRIST` in `SkinnedCharacter.ts` caps it for the in-game blade steering.
+`tools/retarget_hero.mjs` builds the hero's GLB. Stance, walk, back and side steps, turns, guard, block impact and the three cuts are retargeted from the enemy's clips (`boss.glb`); `finisher` and `deathblow` are hand-keyed in the script; the rest come from `assets_src/kunoichi-player.glb`. Re-run the script after editing.
+- `armsOnly` (`skinnedConfig.ts`): blade steering moves the arms only.
+- `twist` (`skinnedConfig.ts`): per-cut hip turn, front-foot step and crouch, applied at runtime by `applyTwist` in `SkinnedCharacter.ts`.
+- `relaxWrists` caps wrist bend in the script; `MAX_WRIST` caps it for in-game blade steering.
+- The enemy's deflected reaction is the `stumble` clip; arm IK is released over 0.22 s (`releaseArms`).
+
+## Movement, camera, world (done)
+- Mouse drives the camera; Q or middle click locks on. Without lock-on the hero faces the camera and side/back steps; only a run turns to its heading (`Player.ts`).
+- Time of day and weather presets: `src/world/Atmosphere.ts`, chosen in Settings > World. Wear shader: `src/world/grime.ts`. Rain has no wet ground or sound yet.
+- Gameplay ground is y = 0; roof and snow relief is pressed down in the play area (`Arena.ts`, `SnowField.ts`). Keep new floor geometry at or below it.
+- Checks: `npm run build`, then `node tools/combat.mjs` and `node tools/mech.mjs` against `npm run preview` (see `tools/gpu.mjs` for the browser flags).

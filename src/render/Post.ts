@@ -8,6 +8,7 @@
  *   cinematic bars → chromatic aberration (pulses on hits) + vignette.
  */
 import * as THREE from "three";
+import type { Rgb } from "../world/Atmosphere";
 import {
   BlendFunction,
   BloomEffect,
@@ -41,6 +42,7 @@ const GRADE_FRAG = /* glsl */ `
 uniform float uExposure;
 uniform float uSatLow;
 uniform float uSatHigh;
+uniform vec3 uTint;
 uniform vec3 uLift;
 uniform vec3 uGain;
 uniform float uContrast;
@@ -69,7 +71,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   // Split tone: cold blue lift in the shadows, warm peach gain in the highlights.
   c = c * mix(vec3(1.0), uGain, smoothstep(0.35, 1.0, l)) + uLift * (1.0 - smoothstep(0.0, 0.5, l));
   // Teal-steel shadows and mid-tones: warmth lives only in the lanterns and the sparks.
-  c *= mix(vec3(0.86, 0.98, 1.1), vec3(1.0), smoothstep(0.2, 0.7, l));
+  c *= mix(uTint, vec3(1.0), smoothstep(0.2, 0.7, l));
   // Gentle S-curve around mid grey.
   c = clamp(c, 0.0, 1.0);
   c = mix(c, c * c * (3.0 - 2.0 * c), uContrast);
@@ -175,6 +177,7 @@ class GradeEffect extends Effect {
         ["uExposure", new THREE.Uniform(GRADE.exposure)],
         ["uSatLow", new THREE.Uniform(GRADE.satLow)],
         ["uSatHigh", new THREE.Uniform(GRADE.satHigh)],
+        ["uTint", new THREE.Uniform(new THREE.Vector3(0.86, 0.98, 1.1))],
         ["uLift", new THREE.Uniform(new THREE.Vector3(...GRADE.lift))],
         ["uGain", new THREE.Uniform(new THREE.Vector3(...GRADE.gain))],
         ["uContrast", new THREE.Uniform(GRADE.contrast)],
@@ -297,6 +300,16 @@ export class Post {
 
   private camera: THREE.Camera | null = null;
   private lens = true;
+  private brightness = 1;
+
+  /** Colour grade of the current time of day. */
+  tone(l: { tint: Rgb; gain: Rgb; saturation: number; exposure: number }): void {
+    const g = this.grade;
+    (g.u("uTint").value as THREE.Vector3).fromArray(l.tint);
+    (g.u("uGain").value as THREE.Vector3).fromArray(l.gain);
+    g.u("uSatLow").value = l.saturation;
+    g.u("uExposure").value = l.exposure * this.brightness;
+  }
   private mainPass!: EffectPass;
   private mainKey = "";
   private smaa!: SMAAEffect;
@@ -306,7 +319,7 @@ export class Post {
     this.ao.enabled = s.ao;
     this.lens = s.film;
     this.grade.u("uGrain").value = s.film ? GRADE.grain : 0;
-    this.grade.u("uExposure").value = GRADE.exposure * s.brightness;
+    this.brightness = s.brightness;
     // Effects in a pass are compiled together, so dropping one means building the pass again.
     const rays = s.godRays ? this.rays : null;
     const key = `${s.bloom}/${!!rays}`;

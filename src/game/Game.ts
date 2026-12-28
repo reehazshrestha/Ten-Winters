@@ -158,6 +158,7 @@ export class Game {
   locked = true;
   private readonly wind = new THREE.Vector3();
   private windK = 0.4;
+  private snowK = 1;
   private pending: { h: HitDef; t: number; predicted: number; at: THREE.Vector3 } | null = null;
   /** Blade contact of the current resolution: where the attacker's blade first touched. */
   readonly contact = new THREE.Vector3();
@@ -363,7 +364,9 @@ export class Game {
     this.renderer.setPixelRatio(this.ratio);
     this.post.configure(s);
     this.arena.configure(s.shadows, s.lanterns);
-    this.snow.points.geometry.setDrawRange(0, Math.round(9000 * s.snow));
+    this.snowK = s.snow;
+    this.arena.atmosphere.time = s.timeOfDay;
+    this.arena.atmosphere.weather = s.weather;
     this.cam.shakeScale = s.shake;
     this.input.sensitivity = s.sensitivity;
     this.audio.setLevels(s.master, s.music, s.effects);
@@ -584,7 +587,10 @@ export class Game {
     this.hud.hideEnd();
     this.hud.showFight(true);
     this.cam.setMode("intro");
-    this.locked = true;
+    // The mouse drives the camera; Q or middle click locks on.
+    this.locked = false;
+    this.cam.afterIntro = "free";
+    this.cam.pitch = 0.12;
     this.boss.passive = false;
     this.boss.startAttack("leap", 0.12);
     this.audio.setTaiko(true);
@@ -1826,8 +1832,13 @@ export class Game {
     // Trails run on game time so hitstop freezes them with the blades.
     this.playerBody.frame(dt * this.timeScale);
     this.bossBody.frame(dt * this.timeScale * b.tempo);
-    this.snow.update(this.realTime, this.camera.position, this.windK, window.innerHeight * this.ratio);
     this.arena.update(dt, this.windK);
+    const sky = this.arena.atmosphere.update(0);
+    this.post.tone(sky.look);
+    this.snow.precipitate(sky.fall, sky.streak);
+    this.snow.points.geometry.setDrawRange(0, Math.round(9000 * this.snowK * sky.amount));
+    this.blizzard.group.visible = sky.wind > 0.8 && sky.streak < 0.5;
+    this.snow.update(this.realTime, this.camera.position, this.windK * sky.wind, window.innerHeight * this.ratio);
     if (render) this.autoResolution(dt);
     this.blizzard.update(this.realTime, this.camera.position, this.wind, this.windK);
     // The finisher's bleed turns the moon to blood.

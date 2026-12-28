@@ -4,6 +4,7 @@
  * that drives the light-shaft pass.
  */
 import * as THREE from "three";
+import { SKY } from "./Atmosphere";
 import { CloudSea } from "./CloudSea";
 import { MOON_R, SUN_DIR } from "./materials";
 
@@ -27,12 +28,19 @@ export class Surround {
     this.group.add(this.sunMesh);
   }
 
+  private bleed = 0;
+
   set blood(v: number) {
     this.clouds.blood = v;
-    this.moonMat.color.setRGB(0.55 + v * 0.3, 0.62 * (1 - v * 0.85), 0.75 * (1 - v * 0.88));
+    this.bleed = v;
   }
 
   update(t: number): void {
+    // Moon or sun: the light-shaft disc takes its colour, turning red in the finisher.
+    const d = SKY.uDisc.value;
+    const k = 0.48;
+    const v = this.bleed;
+    this.moonMat.color.setRGB(d.r * k + v * 0.3, d.g * k * (1 - v * 0.85), d.b * k * (1 - v * 0.88));
     this.clouds.update(t);
   }
 }

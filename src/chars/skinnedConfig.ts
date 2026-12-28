@@ -73,6 +73,10 @@ export interface SkinnedConfig {
     auto?: { clip: string; t: number; palm: number; lift: number; side: number; roll: number; tilt?: number };
   };
   clips: Record<string, ClipSpec>;
+  /** Blade steering moves the arms only: the clip's trunk and legs show as animated. */
+  armsOnly?: boolean;
+  /** Extra body drive per cut: hip yaw (rad, sign = which way it turns), step (m) and sink (m). */
+  twist?: Record<string, { yaw: number; step: number; dip: number }>;
   /** Clips that must exist, or the body is rejected and the procedural rig stays. */
   required: string[];
   /** Idle / walk logical clips pick a locomotion clip from the body's local velocity. */
@@ -116,6 +120,12 @@ export const PLAYER_SKIN: SkinnedConfig = {
   yawOffset: 0,
   capsuleR: 0.31,
   bones: { hips: "Hips", chest: "Spine2", head: "Head", leftLeg: "LeftLeg", rightLeg: "RightLeg" },
+  armsOnly: true,
+  twist: {
+    attack1: { yaw: 0.6, step: 0.22, dip: 0.07 },
+    attack2: { yaw: -0.65, step: 0.18, dip: 0.06 },
+    attack3: { yaw: 0.35, step: 0.34, dip: 0.14 },
+  },
   // offset / rot: fallback when the hand has no finger bones for `auto`.
   sword: {
     bone: "RightHand",
@@ -124,7 +134,7 @@ export const PLAYER_SKIN: SkinnedConfig = {
     scale: 1,
     tsuba: 0.075,
     blade: 0.95,
-    auto: { clip: "idle", t: 0, palm: 0.8, lift: 0, side: -0.01, roll: 0 },
+    auto: { clip: "idle", t: 0, palm: 0.8, lift: 0, side: -0.01, roll: 0, tilt: 0.26 },
   },
   clips: {
     idle: { clip: "idle", loop: true },

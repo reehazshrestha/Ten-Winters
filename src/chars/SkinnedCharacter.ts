@@ -837,8 +837,10 @@ export class SkinnedCharacter implements Fighter {
     const w = this.guardW();
     if (w > 1e-3 && this.guardTarget) {
       const T = this.guardTarget;
-      this.armIK(T, w, 0.08, 0.75, true);
-      this.armIK(T, w, 0.08, 0.75, true);
+      // Arms only for a body with its own guard pose: bending the trunk to the contact looked broken.
+      const trunk = !this.cfg.armsOnly;
+      this.armIK(T, w, 0.08, 0.75, trunk);
+      this.armIK(T, w, 0.08, 0.75, trunk);
       // The last few centimetres: the katana slides in the grip onto the contact.
       const d = this.cfg.sword;
       const S = this.swordSocket;
@@ -895,6 +897,80 @@ export class SkinnedCharacter implements Fighter {
    * Blade IK only drives the right arm properly (the left just copies its turn, which misses the
    * hilt on a broad-shouldered body): remember a two-handed grip from the clip and restore it.
    */
+  private readonly twist = { yaw: 0, step: 0, dip: 0, lift: 0 };
+  private readonly untwisted: { bone: THREE.Bone; p: THREE.Vector3; q: THREE.Quaternion }[] = [];
+
+  /** The mixer only rewrites bones whose clip value changed, so put ours back before it runs. */
+  private undoTwist(): void {
+    for (const u of this.untwisted) {
+      u.bone.position.copy(u.p);
+      u.bone.quaternion.copy(u.q);
+    }
+    this.untwisted.length = 0;
+  }
+
+  /**
+   * Whole-body drive for a cut, on top of the clip: the hips wind up against the swing and turn
+   * through it, the chest leads, the front foot steps in and the back foot pivots. Legs are solved
+   * to their footholds, so they bend and turn with the hips instead of standing still.
+   */
+  private applyTwist(dt: number): void {
+    const cfg = this.cfg.twist?.[this.logical];
+    let yaw = 0, step = 0, dip = 0, lift = 0;
+    if (cfg && this.warp) {
+      const tl = this.timeline(this.logical);
+      const hit = tl.hits[0];
+      if (hit) {
+        const t = this.tau;
+        const ramp = (a: number, b: number) => THREE.MathUtils.smoothstep(t, a, b);
+        const wind = hit.start * 0.85;
+        const back = 1 - ramp(hit.end + 0.12, tl.end);
+        yaw = cfg.yaw * (-ramp(0, wind) + 2 * ramp(wind, hit.end)) * back;
+        step = cfg.step * ramp(wind * 0.6, hit.end) * back;
+        dip = cfg.dip * ramp(0, hit.end) * back;
+        lift = 0.07 * Math.sin(Math.PI * ramp(wind * 0.6, hit.end));
+      }
+    }
+    // Eased, so an interrupted cut unwinds instead of snapping.
+    const k = 1 - Math.exp(-dt * 30);
+    const T = this.twist;
+    T.yaw += (yaw - T.yaw) * k;
+    T.step += (step - T.step) * k;
+    T.dip += (dip - T.dip) * k;
+    T.lift += (lift - T.lift) * k;
+    if (Math.abs(T.yaw) < 1e-3 && T.step < 1e-3 && T.dip < 1e-3) return;
+
+    const B = (n: string) => this.bones.get(n);
+    const hips = B(this.cfg.bones.hips);
+    if (!hips?.parent) return;
+    const legs = ["Left", "Right"].map((s) => [B(`${s}UpLeg`), B(`${s}Leg`), B(`${s}Foot`)]);
+    if (legs.some((l) => l.some((b) => !b))) return;
+    const spine = B("Spine1");
+    for (const bone of [hips, spine, ...legs.flat()]) if (bone) this.untwisted.push({ bone, p: bone.position.clone(), q: bone.quaternion.clone() });
+
+    this.rig.root.updateMatrixWorld(true);
+    const forward = new THREE.Vector3(Math.sin(this.rig.yaw), 0, Math.cos(this.rig.yaw));
+    const up = new THREE.Vector3(0, 1, 0);
+    const feet = legs.map((l) => ({ p: l[2]!.getWorldPosition(new THREE.Vector3()), q: l[2]!.getWorldQuaternion(new THREE.Quaternion()) }));
+    const front = feet[0].p.dot(forward) >= feet[1].p.dot(forward) ? 0 : 1;
+    const centre = hips.getWorldPosition(new THREE.Vector3());
+
+    const turn = new THREE.Quaternion().setFromAxisAngle(up, T.yaw);
+    turnBone(hips, turn);
+    hips.position.copy(hips.parent.worldToLocal(centre.clone().addScaledVector(up, -T.dip).addScaledVector(forward, T.step * 0.45)));
+    hips.updateMatrixWorld(true);
+    if (spine) turnBone(spine, new THREE.Quaternion().setFromAxisAngle(up, T.yaw * 0.5));
+
+    legs.forEach(([thigh, shin, foot], i) => {
+      const goal = feet[i].p.clone();
+      // Front foot strides in; the back foot swivels on its ball with the hips.
+      if (i === front) goal.addScaledVector(forward, T.step).addScaledVector(up, T.lift);
+      const pivot = new THREE.Quaternion().setFromAxisAngle(up, T.yaw * (i === front ? 0.35 : 0.75));
+      reachLeg(thigh!, shin!, foot!, goal);
+      turnBone(foot!, pivot.multiply(feet[i].q).multiply(foot!.getWorldQuaternion(new THREE.Quaternion()).invert()));
+    });
+  }
+
   private applyArms(dt = 0): void {
     if (this.logical === "recoil") return this.releaseArms(dt);
     this.releaseT = 0;
@@ -991,7 +1067,7 @@ export class SkinnedCharacter implements Fighter {
     const rh = ref.rig;
     const clipWrist = hand?.quaternion.clone();
     for (let it = 0; it < 3; it++) {
-      this.armIK(rh.hiltW, w, 0, 0, true);
+      this.armIK(rh.hiltW, w, 0, 0, !this.cfg.armsOnly);
       if (!hand) break;
       this.rig.root.updateMatrixWorld(true);
       const hilt = _g0.set(0, d.tsuba, 0).applyMatrix4(this.swordSocket.matrixWorld);
@@ -1011,7 +1087,7 @@ export class SkinnedCharacter implements Fighter {
         hand.updateMatrixWorld(true);
       }
     }
-    this.armIK(rh.hiltW, w, 0, 0, true);
+    this.armIK(rh.hiltW, w, 0, 0, !this.cfg.armsOnly);
     // What the arm can't reach, the grip takes up: the katana slides / turns a little in the hand.
     this.rig.root.updateMatrixWorld(true);
     const S = this.swordSocket;
@@ -1269,6 +1345,7 @@ export class SkinnedCharacter implements Fighter {
     this.avoidW += ((this.avoid ? 1 : 0) - this.avoidW) * (1 - Math.exp(-dt * (this.avoid ? 25 : 12)));
     if (frozen) {
       this.held += dt;
+      this.undoTwist();
       this.updateFades(0);
       this.updateLegs(0);
       this.mixer.update(0);
@@ -1280,11 +1357,13 @@ export class SkinnedCharacter implements Fighter {
         this.tau += dt + extra;
         this.applyWarp();
       }
+      this.undoTwist();
       this.updateFades(dt);
       this.updateLegs(dt);
       this.mixer.update(this.warp ? dt : dt + extra);
     }
     this.applyKicks();
+    this.applyTwist(dt);
     if (this.guardT >= 0 && !frozen) {
       this.guardT += dt;
       if (this.guardW() <= 0) this.guardT = -1;
@@ -1458,6 +1537,23 @@ function makeGourd(): THREE.Object3D {
 /** Apply a world-space rotation delta to a bone (local' = parentW⁻¹ · Δ · boneW), subtree updated. */
 /** Most the live-blade steering may turn the wrist away from the clip (radians). */
 const MAX_WRIST = 0.55;
+
+/** Two-bone leg IK: bend the knee to the right length, then swing the thigh onto `goal`. */
+function reachLeg(thigh: THREE.Bone, shin: THREE.Bone, foot: THREE.Bone, goal: THREE.Vector3): void {
+  const a = thigh.getWorldPosition(new THREE.Vector3());
+  const b = shin.getWorldPosition(new THREE.Vector3());
+  const c = foot.getWorldPosition(new THREE.Vector3());
+  const ab = a.clone().sub(b);
+  const cb = c.clone().sub(b);
+  const l1 = ab.length();
+  const l2 = cb.length();
+  const d = THREE.MathUtils.clamp(goal.distanceTo(a), Math.abs(l1 - l2) + 1e-3, l1 + l2 - 1e-3);
+  const want = Math.acos(THREE.MathUtils.clamp((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2), -1, 1));
+  const axis = ab.clone().cross(cb);
+  if (axis.lengthSq() > 1e-10) turnBone(shin, new THREE.Quaternion().setFromAxisAngle(axis.normalize(), want - ab.angleTo(cb)));
+  foot.getWorldPosition(c);
+  turnBone(thigh, new THREE.Quaternion().setFromUnitVectors(c.sub(a).normalize(), goal.clone().sub(a).normalize()));
+}
 
 function turnBone(b: THREE.Bone, q: THREE.Quaternion): void {
   const pw = b.parent!.getWorldQuaternion(_gpq);

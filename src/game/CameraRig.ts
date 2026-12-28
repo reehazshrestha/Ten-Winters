@@ -53,6 +53,9 @@ export class CameraRig {
     this.modeT = 0;
   }
 
+  /** Where the intro swoop ends: the mouse camera, or locked on. */
+  afterIntro: "lock" | "free" = "lock";
+
   /** 0..1 from the settings menu. */
   shakeScale = 1;
 
@@ -161,7 +164,7 @@ export class CameraRig {
         L.lerpVectors(this.fromLook, L, u);
         rate = 30;
         lookRate = 30;
-        if (this.modeT > 1.2) this.mode = "lock";
+        if (this.modeT > 1.2) this.mode = this.afterIntro;
       }
     } else if (this.mode === "free") {
       this.yaw -= mouse.dx * 0.0026;

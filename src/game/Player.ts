@@ -102,6 +102,8 @@ export function vitalityRegen(frac: number): number {
 }
 
 const WALK = 2.9;
+/** Side and back steps are slower, matched to their clips so the feet do not skate. */
+const STEP_WALK = 2.2;
 const GUARD_WALK = 1.7;
 const HEAL_WALK = 1.2;
 /** Sprint (hold Shift after the step): well clear of the walk, a real burst across the roof. */
@@ -278,12 +280,15 @@ export class Player {
         if (this.tryAbility(input)) return;
         if (this.freshGuard(input)) return this.startDeflect();
       }
-      if (this.running && (!input || !input.isHeld("dodge") || !moving)) this.running = false;
-      const speed = this.running ? RUN : this.guarding ? GUARD_WALK : WALK;
+      // Walking keeps facing where the camera looks (side and back steps); only a run turns to its heading.
+      const stepping = !locked && moving && ax.y < 0.3;
+      const backing = !locked && moving && ax.y < -0.3;
+      if (this.running && (!input || !input.isHeld("dodge") || !moving || backing)) this.running = false;
+      const speed = this.running ? RUN : this.guarding ? GUARD_WALK : stepping ? STEP_WALK : WALK;
       const tv = moving ? move.clone().normalize().multiplyScalar(speed * Math.min(1, move.length())) : new THREE.Vector3();
       this.vel.lerp(tv, damp(this.running ? 8 : 12, dt));
       if ((locked && !this.running) || (this.guarding && dist < GUARD_FACE)) this.yaw = approachAngle(this.yaw, faceYaw, dt * 12);
-      else if (moving) this.yaw = approachAngle(this.yaw, Math.atan2(move.x, move.z), dt * 11);
+      else if (moving) this.yaw = approachAngle(this.yaw, this.running ? Math.atan2(move.x, move.z) : camYaw, dt * 11);
       const want = this.running ? "run" : this.guarding ? "guard" : "idle";
       if (this.clipNow !== want) this.setClip(want, 0.18);
     } else if (s === "dodge") {
@@ -314,10 +319,12 @@ export class Player {
         if (this.tryAbility(input)) return;
       }
       // Magnetism: close the gap during the wind-up and swing.
+      // Without lock-on a cut still turns to an opponent within reach.
+      const aim = locked || dist < 3.5;
       let lunge = 0;
-      if (this.stateT < sw.t1 && locked && dist > 1.9 && dist < 6) lunge = Math.min(sw.heavy ? 4.5 : 3.8, (dist - 1.7) / 0.2);
+      if (this.stateT < sw.t1 && aim && dist > 1.9 && dist < 6) lunge = Math.min(sw.heavy ? 4.5 : 3.8, (dist - 1.7) / 0.2);
       else if (this.stateT < sw.t1) lunge = 0.8;
-      if (locked && this.stateT < sw.t0) this.yaw = approachAngle(this.yaw, faceYaw, dt * 14);
+      if (aim && this.stateT < sw.t0) this.yaw = approachAngle(this.yaw, faceYaw, dt * 14);
       this.vel.set(Math.sin(this.yaw) * lunge, 0, Math.cos(this.yaw) * lunge);
       // Holding attack through the first cut flows into the charged cut.
       if (this.combo === 0 && !this.queued && input && input.isHeld("attack") && input.heldFor("attack") >= this.stateT - 0.03 && this.stateT >= sw.chain)
@@ -609,7 +616,9 @@ export class Player {
     // Mikiri: a step toward him (or a neutral step while locked on) within reach of a thrust.
     const toward = dist > 1e-3 ? this.dodgeDir.dot(_t.copy(toT).normalize()) : 0;
     this.mikiriArmed = dist < 6 && (toward > 0.7 || (!move && locked));
-    if (!locked) this.yaw = Math.atan2(this.dodgeDir.x, this.dodgeDir.z);
+    // Side and back dodges are sidesteps: keep facing the same way.
+    const ahead = this.dodgeDir.x * Math.sin(this.yaw) + this.dodgeDir.z * Math.cos(this.yaw) > 0.5;
+    if (!locked && ahead) this.yaw = Math.atan2(this.dodgeDir.x, this.dodgeDir.z);
     else if (toward > 0.7) this.yaw = faceYaw;
     this.running = false;
     this.enter("dodge");

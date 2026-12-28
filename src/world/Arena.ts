@@ -18,7 +18,9 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { rng } from "../core/math";
 import { Banners } from "./Banners";
+import { Atmosphere, SKY } from "./Atmosphere";
 import { CLOUD_Y } from "./CloudSea";
+import { grime } from "./grime";
 import { canvasTexture, LIGHT_DIR, MOON_R, SUN_DIR, snowify, type SnowOpts } from "./materials";
 import { makeSnowField } from "./SnowField";
 import { Surround } from "./Surround";
@@ -26,12 +28,52 @@ import { Surround } from "./Surround";
 export const ARENA_HALF = 11.2;
 export const RIDGE_Z = -13.2;
 
+/** Highest the duelling floor may stand above the gameplay ground (y = 0). */
+const FLOOR_MAX = 0.02;
+
+/**
+ * Fighters stand at y = 0, but tile crowns and snow drifts rise up to ~14 cm, swallowing their
+ * shins. Press those vertices down inside the play area; normals are kept, so the relief still shades.
+ */
+function flattenFootholds(root: THREE.Object3D): void {
+  root.updateMatrixWorld(true);
+  const done = new Set<THREE.BufferGeometry>();
+  const v = new THREE.Vector3();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || (mesh as THREE.InstancedMesh).isInstancedMesh || done.has(mesh.geometry)) return;
+    done.add(mesh.geometry);
+    const source = mesh.geometry.getAttribute("position");
+    const inverse = mesh.matrixWorld.clone().invert();
+    // Meshopt positions are quantized integers: rewrite them as floats before editing.
+    const out = new Float32Array(source.count * 3);
+    let changed = false;
+    for (let i = 0; i < source.count; i++) {
+      v.fromBufferAttribute(source, i);
+      const local = v.clone();
+      v.applyMatrix4(mesh.matrixWorld);
+      if (v.y > FLOOR_MAX && v.y < 0.2 && Math.abs(v.x) < ARENA_HALF && Math.abs(v.z) < ARENA_HALF) {
+        v.y = FLOOR_MAX;
+        local.copy(v).applyMatrix4(inverse);
+        changed = true;
+      }
+      local.toArray(out, i * 3);
+    }
+    if (!changed) return;
+    mesh.geometry.setAttribute("position", new THREE.BufferAttribute(out, 3));
+    mesh.geometry.computeBoundingSphere();
+    mesh.geometry.computeBoundingBox();
+  });
+}
+
 const ASSETS = `${import.meta.env.BASE_URL}assets/`;
 
 const SKY_GLSL = /* glsl */ `
 uniform vec3 uSun;
 uniform float uTime;
 uniform float uBlood;
+uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uBandWide; uniform vec3 uBandCore;
+uniform vec3 uDisc; uniform vec3 uHalo; uniform float uStars; uniform float uCraters; uniform vec3 uCloud;
 float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float n2(vec2 p) {
@@ -44,9 +86,9 @@ float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a
 vec3 horizonCol(vec3 d) {
   vec2 hz = normalize(d.xz + 1e-5);
   float toward = max(dot(hz, normalize(uSun.xz)), 0.0);
-  vec3 c = vec3(0.016, 0.024, 0.042);
-  c += vec3(0.05, 0.068, 0.1) * pow(toward, 3.0);
-  c += vec3(0.12, 0.14, 0.17) * pow(toward, 24.0);
+  vec3 c = uHorizon;
+  c += uBandWide * pow(toward, 3.0);
+  c += uBandCore * pow(toward, 24.0);
   return c;
 }
 vec3 moonCol() { return mix(vec3(1.0, 1.0, 1.0), vec3(1.0, 0.1, 0.06), uBlood); }
@@ -54,7 +96,7 @@ vec3 skyCol(vec3 d, bool clouds) {
   float y = d.y;
   float s = max(dot(d, uSun), 0.0);
   vec3 hor = horizonCol(d);
-  vec3 c = mix(hor, vec3(0.0025, 0.0035, 0.009), smoothstep(0.0, 0.6, y));
+  vec3 c = mix(hor, uZenith, smoothstep(0.0, 0.6, y));
   c = mix(c, hor * 0.85, 1.0 - smoothstep(-0.12, 0.0, y));
   vec3 mc = moonCol();
   // Halo: a tight bright corona, a wide cold glow, and a faint 22-degree ice ring (it's snowing).
@@ -62,7 +104,7 @@ vec3 skyCol(vec3 d, bool clouds) {
   vec3 halo = vec3(0.42, 0.5, 0.64) * exp(-max(ang - ${MOON_R.toFixed(4)}, 0.0) * 60.0) * 0.4
             + vec3(0.05, 0.065, 0.1) * pow(s, 16.0) + vec3(0.012, 0.016, 0.026) * pow(s, 3.0);
   float ring = exp(-pow((ang - 0.384) * 34.0, 2.0)) * 0.035 * smoothstep(0.0, 0.08, y);
-  c += (halo + vec3(0.9, 0.95, 1.0) * ring) * mc;
+  c += (halo * uHalo + vec3(0.9, 0.95, 1.0) * ring * uCraters) * mc;
   // Stars: sparse, cold, washed out near the moon and the horizon.
   if (y > 0.0) {
     vec3 sp = d * 380.0;
@@ -70,7 +112,7 @@ vec3 skyCol(vec3 d, bool clouds) {
     float h = h31(cell);
     vec3 f = fract(sp) - 0.5 - (vec3(h31(cell + 3.1), h31(cell + 7.7), h31(cell + 1.3)) - 0.5) * 0.6;
     float st = step(0.9965, h) * exp(-dot(f, f) * 38.0) * (0.5 + 2.5 * pow(h31(cell + 9.0), 6.0));
-    c += vec3(0.75, 0.85, 1.0) * st * 0.6 * smoothstep(0.04, 0.35, y) * (1.0 - pow(s, 30.0));
+    c += vec3(0.75, 0.85, 1.0) * st * 0.6 * uStars * smoothstep(0.04, 0.35, y) * (1.0 - pow(s, 30.0));
   }
   // The disc: crisp edge, limb darkening, maria and craters.
   vec3 mu = normalize(cross(uSun, vec3(0.0, 1.0, 0.0)));
@@ -82,7 +124,7 @@ vec3 skyCol(vec3 d, bool clouds) {
     float maria = smoothstep(0.42, 0.68, fbm(mp * 1.6 + 2.0)) * 0.42 + smoothstep(0.5, 0.75, fbm(mp * 4.2 - 3.0)) * 0.18;
     float crater = smoothstep(0.62, 0.8, fbm(mp * 11.0 + 9.0)) * 0.12;
     float limb = pow(max(1.0 - mr * mr, 0.0), 0.25);
-    vec3 surf = vec3(1.15, 1.2, 1.3) * (1.0 - maria * 1.3 - crater) * (0.62 + 0.38 * limb);
+    vec3 surf = uDisc * (1.0 - (maria * 1.3 + crater) * uCraters) * (0.62 + 0.38 * limb);
     c = mix(c, surf * mc, disk);
   }
   if (clouds) {
@@ -96,7 +138,7 @@ vec3 skyCol(vec3 d, bool clouds) {
       cl = smoothstep(0.2, 0.5, cl) * smoothstep(-0.01, 0.06, y) * (1.0 - smoothstep(0.55, 0.9, y));
       // Keep the moon itself clear: the cloud parts round it (a hole in the deck).
       cl *= smoothstep(0.1, 0.32, ang);
-      vec3 cc = mix(vec3(0.005, 0.007, 0.013), vec3(0.04, 0.05, 0.075), pow(s, 6.0));
+      vec3 cc = mix(uCloud, uCloud + uBandWide * 0.7, pow(s, 6.0));
       c = mix(c, cc, cl * 0.92);
       c += vec3(0.55, 0.62, 0.78) * glow * cl * (1.0 - cl) * 3.0 * mc;
     }
@@ -110,6 +152,7 @@ vec3 skyCol(vec3 d, bool clouds) {
 function makeSky(): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> {
   const mat = new THREE.ShaderMaterial({
     uniforms: {
+      ...SKY,
       uSun: { value: SUN_DIR.clone() },
       uTime: { value: 0 },
       uBlood: { value: 0 },
@@ -200,7 +243,7 @@ function makeMountains(): THREE.Group {
     geo.setAttribute("aTop", new THREE.Float32BufferAttribute(top, 1));
     geo.setIndex(idx);
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uSun: { value: SUN_DIR.clone() }, uTime: { value: 0 }, uBlood: { value: 0 } },
+      uniforms: { ...SKY, uSun: { value: SUN_DIR.clone() }, uTime: { value: 0 }, uBlood: { value: 0 } },
       vertexShader: /* glsl */ `
         attribute float aLit; attribute float aTop;
         varying vec3 vW; varying float vLit; varying float vTop;
@@ -219,7 +262,7 @@ function makeMountains(): THREE.Group {
           float depth = clamp((vTop - vW.y) / ${(Ly.h * 0.9).toFixed(1)}, 0.0, 1.0);
           float snow = smoothstep(0.35, 0.75, gully + (1.0 - depth) * 0.35 - depth * 0.3);
           vec3 rock = vec3(${Ly.dark.join(",")});
-          vec3 snowLit = vec3(0.13, 0.16, 0.23) * vLit * (1.0 - toMoon);
+          vec3 snowLit = vec3(0.13, 0.16, 0.23) * (uHorizon * 30.0 + 0.5) * vLit * (1.0 - toMoon);
           vec3 c = mix(rock, rock + snowLit, snow);
           // Backlit ranges right under the moon: a hair of silver along the ridge.
           float sharpMoon = pow(max(dot(normalize(d.xz), normalize(uSun.xz)), 0.0), 40.0);
@@ -270,6 +313,20 @@ const LANTERN = { paper: 2.8, light: 20 };
  * CHAR_RIM define instead (one recompile when a character appears; character code untouched).
  */
 function tagCharacterRim(scene: THREE.Scene): void {
+  // Battle wear on the fighters: grimed cloth and lacquer, rust on the metal (lightly on the blades).
+  scene.traverse((o) => {
+    if (!(o as THREE.SkinnedMesh).isSkinnedMesh) return;
+    let r: THREE.Object3D = o;
+    while (r.parent && r.parent !== scene) r = r.parent;
+    r.traverse((c) => {
+      const m = c as THREE.Mesh;
+      if (!m.isMesh) return;
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+        const std = mat as THREE.MeshStandardMaterial;
+        if (std.isMeshStandardMaterial) grime(std, 0.55, std.metalness > 0.6 ? 0.45 : 0.22);
+      }
+    });
+  });
   const roots = new Set<THREE.Object3D>();
   scene.traverse((o) => {
     if (!(o as THREE.SkinnedMesh).isSkinnedMesh) return;
@@ -307,6 +364,9 @@ export class Arena {
   private readonly mountains: THREE.Group;
   private t = 0;
   private rimScan = 0;
+  readonly atmosphere = new Atmosphere();
+  private hemi!: THREE.HemisphereLight;
+  private fill!: THREE.DirectionalLight;
 
   constructor(private readonly scene: THREE.Scene) {
     scene.add(this.group);
@@ -343,12 +403,14 @@ export class Arena {
     this.sun.shadow.radius = 2;
     scene.add(this.sun);
     scene.add(this.sun.target);
-    scene.add(new THREE.HemisphereLight(0x22344f, 0x06080d, 0.55));
+    this.hemi = new THREE.HemisphereLight(0x22344f, 0x06080d, 0.55);
+    scene.add(this.hemi);
     // Cold front fill: the camera usually looks toward the moon, so this keeps the fighters'
     // visible sides readable (deep blue, never black).
     const fill = new THREE.DirectionalLight(0x6d84c4, 0.42);
     fill.position.set(-9, 6, 20);
     scene.add(fill);
+    this.fill = fill;
   }
 
   /** Loads the Blender-built rooftop. */
@@ -359,6 +421,7 @@ export class Arena {
     const root = gltf.scene;
     const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     const patched = new Set<THREE.Material>();
+    flattenFootholds(root);
     root.traverse((o) => {
       if (!(o as THREE.Mesh).isMesh) return;
       const mesh = o as THREE.Mesh;
@@ -376,6 +439,8 @@ export class Arena {
         const base = mat.name.split("__")[0];
         const snow = SNOW[base];
         if (snow) snowify(mat, snow);
+        // Weathered stone, wood and iron; snow, lit windows and lantern paper stay clean.
+        if (!/snow|window|lantern_paper|pine/.test(base)) grime(mat, 0.75, /metal|iron|bronze|gold|kawara/.test(base) ? 0.8 : 0.25, 0.5);
         // Snow a little below white and cold: it takes the orange sun and the blue sky, and
         // stays under the bloom threshold instead of washing the rooftop out.
         if (base === "snow") mat.color.copy(SNOW_ALBEDO);
@@ -464,6 +529,20 @@ export class Arena {
     this.loaded = true;
   }
 
+  private applyAtmosphere(dt: number): void {
+    const { look: l } = this.atmosphere.update(dt);
+    const fog = this.scene.fog as THREE.FogExp2;
+    fog.color.fromArray(l.fog);
+    fog.density = l.fogDensity;
+    (this.scene.background as THREE.Color).fromArray(l.fog);
+    this.sun.color.fromArray(l.key);
+    this.sun.intensity = l.keyPower;
+    this.hemi.color.fromArray(l.skyLight);
+    this.hemi.groundColor.fromArray(l.groundLight);
+    this.hemi.intensity = l.ambient;
+    this.fill.color.fromArray(l.fill);
+  }
+
   /** Give the fighters' rigid attachments the character rim (see tagCharacterRim). */
   tagCharacterRim(): void {
     tagCharacterRim(this.scene);
@@ -491,6 +570,7 @@ export class Arena {
   }
 
   update(dt: number, wind: number): void {
+    this.applyAtmosphere(dt);
     this.t += dt;
     this.sky.material.uniforms.uTime.value = this.t;
     this.surround.update(this.t);

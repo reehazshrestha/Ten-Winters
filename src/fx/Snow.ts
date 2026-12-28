@@ -30,15 +30,17 @@ export class Snow {
         uWind: { value: new THREE.Vector3(-1.4, 0, 0.6) },
         uSun: { value: SUN_DIR.clone() },
         uScale: { value: 600 },
+        uFall: { value: 1 },
+        uStreak: { value: 0 },
       },
       vertexShader: /* glsl */ `
         attribute float aSeed;
-        uniform float uTime; uniform vec3 uCam; uniform vec3 uWind; uniform float uScale; uniform vec3 uSun;
+        uniform float uTime; uniform vec3 uCam; uniform vec3 uWind; uniform float uScale; uniform vec3 uSun; uniform float uFall; uniform float uStreak;
         varying float vA; varying float vGlint;
         void main() {
           vec3 box = vec3(60.0, 26.0, 60.0);
           vec3 p = position;
-          float fall = 0.7 + aSeed * 0.9;
+          float fall = (0.7 + aSeed * 0.9) * uFall;
           p += uWind * uTime * (0.6 + aSeed * 0.6);
           p.y -= uTime * fall;
           p.x += sin(uTime * (0.8 + aSeed) + aSeed * 40.0) * 0.4;
@@ -49,17 +51,17 @@ export class Snow {
           vec4 mv = viewMatrix * vec4(p, 1.0);
           gl_Position = projectionMatrix * mv;
           float size = 0.028 + aSeed * 0.035;
-          gl_PointSize = clamp(size * uScale / -mv.z, 1.0, 14.0);
+          gl_PointSize = clamp(size * (1.0 + uStreak * 3.5) * uScale / -mv.z, 1.0, 14.0 + uStreak * 34.0);
           vec3 d = normalize(p - cameraPosition);
           vGlint = pow(max(dot(d, uSun), 0.0), 5.0);
           float dist = -mv.z;
           vA = smoothstep(0.3, 1.2, dist) * (1.0 - smoothstep(22.0, 32.0, dist));
         }`,
       fragmentShader: /* glsl */ `
-        varying float vA; varying float vGlint;
+        uniform float uStreak; varying float vA; varying float vGlint;
         void main() {
           vec2 c = gl_PointCoord - 0.5;
-          float d = length(c);
+          float d = length(c * vec2(1.0 + uStreak * 11.0, 1.0));
           float a = (1.0 - smoothstep(0.1, 0.5, d)) * vA;
           vec3 col = mix(vec3(0.36, 0.42, 0.56), vec3(2.6, 2.8, 3.2), vGlint);
           gl_FragColor = vec4(col * a, a * 0.9);
@@ -71,6 +73,12 @@ export class Snow {
     this.points = new THREE.Points(geo, this.mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = 6;
+  }
+
+  /** Rain: fast, thin vertical streaks. The clock is integrated so a change of speed never jumps. */
+  precipitate(fall: number, streak: number): void {
+    this.mat.uniforms.uFall.value = fall;
+    this.mat.uniforms.uStreak.value = streak;
   }
 
   update(t: number, cam: THREE.Vector3, wind: number, viewportH: number): void {

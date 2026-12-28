@@ -133,8 +133,8 @@ export class GameAudio {
   /** [audio hook] Per frame from Game: scene state, listener + emitters, music inputs. Allocation-free. */
   scene(state: string, cam: CamLike | null, p: V3 | null, b: V3 | null, phase: number, charging: boolean): void {
     if (!this.ctx) return;
-    const fighting = state === "fight" || state === "deathblow" || state === "finisher";
-    this.music.silence(this.track.set(this.inScene ? "scene" : fighting ? "fight" : null));
+    // A supplied soundtrack plays behind everything: menu and fights share one section.
+    this.music.silence(this.track.set(this.inScene ? "scene" : "fight"));
     if (state !== this.sceneName) {
       const prev = this.sceneName;
       this.sceneName = state;

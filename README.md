@@ -10,11 +10,11 @@ Desktop Chrome or Edge, keyboard and mouse.
 ## Run
 
 ```bash
-pnpm install
-pnpm dev
+npm install
+npm run dev
 ```
 
-`pnpm build` writes the static site to `dist/`.
+`npm run build` writes the static site to `dist/`.
 
 ## Controls
 
