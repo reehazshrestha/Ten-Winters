@@ -1,9 +1,10 @@
 # Ten Winters 十冬
 
-A samurai comes back to the castle gate that stayed shut ten winters ago. A story and sword duel in the browser, by [reehazshrestha](https://github.com/reehazshrestha).
+A samurai named Ren comes back to the castle gate that stayed shut ten winters ago. A story and sword duel in the browser, by [reehazshrestha](https://github.com/reehazshrestha).
 
 - **Story Mode:** three bosses, one gate.
 - **Duel Mode:** a single fight against the general.
+- Deflect, break posture and take the opening blow; a clean dodge through a live blade is a perfect dodge.
 
 Desktop Chrome or Edge, keyboard and mouse.
 
@@ -14,7 +15,7 @@ npm install
 npm run dev
 ```
 
-`npm run build` writes the static site to `dist/`.
+`npm run build` writes the static site to `dist/`; `npm run preview` serves it on port 5410.
 
 ## Controls
 
@@ -31,4 +32,10 @@ npm run dev
 
 ## Credits and licence
 
-Code: MIT, see `LICENSE`. Asset credits: `docs/CREDITS.md`, `assets/source/LICENSES.md`. Plans for further work: `docs/05-PLAN.md`.
+- **Code:** MIT, see `LICENSE`.
+- **Hero model:** Grab3D's "Samurai" (CC0 1.0, AI-assisted; licence in `assets_src/samurai-grab3d-LICENSE.txt`), simplified and driven by the game's animation clips.
+- **Boss model and animation clips:** Mixamo (Adobe), used under Mixamo's royalty-free terms; see `assets/source/LICENSES.md`.
+- **Story voices:** generated offline with Kokoro-82M (Apache 2.0, preset voices); full voice list in `public/audio/CREDITS.md`.
+- **Recorded sound effects:** CC0 1.0 recordings by StarNinjas, Kenney, artisticdude, Corsica_S and Vehicle; sources and processing in `docs/CREDITS.md` and `public/audio/CREDITS.md`.
+- **Music and combat synth:** synthesised in the browser in `src/audio/`. The optional licensed "Sirens" track is not included; put a licensed file in `public/assets/music/` to use it (see that folder's README).
+- Full asset credits: `docs/CREDITS.md`, `assets/source/LICENSES.md`. Plans and progress: `docs/05-PLAN.md`, `docs/PROGRESS.md`.

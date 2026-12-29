@@ -152,7 +152,7 @@ export class Player {
   /** A dodge's i-frames have slipped a live blow: flourish once the roll ends. */
   private perfectPending = false;
   private dodgeDir = new THREE.Vector3();
-  /** Direction of the last dodge relative to her facing (for the dodge sound). */
+  /** Direction of the last dodge relative to Ren's facing (for the dodge sound). */
   dodgeSide: "forward" | "back" | "left" | "right" = "back";
   private clipNow = "";
   /** Events for the game to turn into sound / fx / rules. */
@@ -459,7 +459,7 @@ export class Player {
         this.setClip("idle", 0.15);
       }
     } else if (s === "tool") {
-      // Casting (1: the curse takes the blade, 2: the firecrackers leave her hand).
+      // Casting (1: the curse takes the blade, 2: the firecrackers leave Ren's hand).
       this.vel.multiplyScalar(Math.exp(-dt * 10));
       if (locked || dist < GUARD_FACE) this.yaw = approachAngle(this.yaw, faceYaw, dt * 12);
       const curse = this.toolKind === "curse";
@@ -470,7 +470,7 @@ export class Player {
         if (curse) this.abil.curseT = ABILITY.curse.duration;
         this.events.push(curse ? "curseOn" : "crackers");
       }
-      // Once it's out of her hand the tail of the motion cancels into guard, a step or a cut.
+      // Once it's out of Ren's hand the tail of the motion cancels into guard, a step or a cut.
       if (this.toolFired && input && this.stateT > end * 0.6) {
         if (this.freshGuard(input, BUFFER.block)) return this.startDeflect();
         if (input.consume("dodge", BUFFER.dodge)) return dodgeNow();
@@ -481,7 +481,7 @@ export class Player {
         this.setClip("idle", 0.15);
       }
     } else if (s === "crow") {
-      // Into the feathers (the game hides her and moves her behind him), out at his back.
+      // Into the feathers (the game hides Ren and moves him behind the boss), out at his back.
       this.vel.multiplyScalar(Math.exp(-dt * 12));
       const c = ABILITY.crow;
       if (this.crowStage === 0 && this.stateT >= c.vanish) {
@@ -518,7 +518,7 @@ export class Player {
     } else if (s === "revive") {
       this.vel.set(0, 0, 0);
       if (this.reviveStage === 0) {
-        // Push up off the tiles; then the rising burst as she takes her feet.
+        // Push up off the tiles; then the rising burst as Ren takes his feet.
         if (this.stateT >= this.ch.timeline("revive").end) {
           this.reviveStage = 1;
           this.stateT = 0;
@@ -759,7 +759,7 @@ export class Player {
     this.setClip("revive", 0.15);
   }
 
-  /** A dodge's i-frames carried her through a live blow: arm the flourish for when the roll ends. */
+  /** A dodge's i-frames carried Ren through a live blow: arm the flourish for when the roll ends. */
   perfectDodge(): void {
     if (this.state === "dodge") this.perfectPending = true;
   }

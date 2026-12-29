@@ -98,3 +98,19 @@ One entry per plan step in `docs/05-PLAN.md`. Agent name is the model that did t
   - `DUEL_URL=http://localhost:5410/ node tools/fairness.mjs`: `ALL PASS` (all three story bosses, retry and continue checks).
 - **Not run:** live listening/quality review of the mixed recordings and new music variations by ear (headless Linux environment, no speakers); the offline `audio-render` check exercises the synth/music fallback paths because async sample decoding is not awaited before an offline render starts, while actual sample load/decode was verified separately in the browser check; real phone/touch.
 
+
+## Step 7: Male player leftovers
+- **Agent:** DeepSeek 4.1 Flash 12-14
+- **Done:**
+  - `src/audio/voice.ts`: player synthetic vowels switched from the old female formants to male `mHa` / `mHu` / `mA` (falling 650/650/700 Hz, 1200/800/1150 Hz, 2550/2350/2500 Hz) and player f0 contours lowered from 250–390 Hz to 96–180 Hz for attack, effort, hurt and exhale; boss voices unchanged.
+  - All remaining “kunoichi/her/she” wording in source comments, tools and `ART_DIRECTION.md` replaced with Ren / he / him (audio, player, game, boss, camera, abilities, FX, skin config, mech tool, live-strip tool, retarget comment; the old rig filename itself is unchanged).
+  - `README.md`: Ren named as the samurai, story/perfect-dodge summary, full credits (MIT code; Grab3D CC0 AI-assisted hero; Mixamo boss/clips; Kokoro Apache-2.0 voices; CC0 recorded SFX; browser-synth music and optional licensed `public/assets/music` track) with links to detailed credit files.
+  - Reviewed every one of the 46 player clips in `?debug=anim` via rendered contact sheets (all clips at 8/35/65/92%, plus 18 combat/downed clips from both sides at close range). Found no armour self-clipping, but five downed/rolling clips sank 16–32 cm through the snow: `death`, `thrown`, `get_up`, `death_forward` and `roll`. Added `src/chars/groundLift.ts` (per-clip lift curves sampled from the lowest skinned vertex, folded around the existing ~3 cm boot depth) and applied it to the skinned model in `SkinnedCharacter.refresh()`, bringing those clips back to 0.04–0.05 m max depth (same range as standing boots).
+- **Checked:**
+  - `npm run build` passed.
+  - Scripted browser check against preview (port 5410): all 46 player clips scrubbed in `?debug=anim`, skinned-vertex minimum height measured before and after the lift fix; after the fix the deepest point in any clip is 0.05 m (downed poses) versus 0.03–0.04 m for standing clips. Contact sheets inspected in `/tmp/opencode/animclose/` and `/tmp/opencode/animzoom/`; post-fix downed sheet in `/tmp/opencode/animclose/fixed.png`.
+  - `node tools/audio-render.mjs voiceAttack voiceHurt voiceKiai battleCry`: `PASS` (no clipping, NaN or silence; voiceAttack peak -14.7 dB, voiceHurt -17.1 dB).
+  - `DUEL_URL=http://localhost:5410/ node tools/combat.mjs`: `ALL PASS (19)`.
+  - `DUEL_URL=http://localhost:5410/ node tools/mech.mjs`: `ALL PASS`.
+- **Not run:** a live listening check of the male-synth player voice and a human by-eye playthrough of the animations (contact sheets and deterministic audio/browser checks only).
+

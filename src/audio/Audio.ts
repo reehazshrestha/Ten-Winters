@@ -5,7 +5,7 @@
  *   mix.ts       buses (sfx / voice / music / ambience → master → glue comp → limiter → safety clip),
  *                rooftop reverb, positional emitters, sidechain-style ducking, primitives
  *   synth.ts     generated buffers: noise, pink noise, rooftop IR, Karplus-Strong shamisen / koto
- *   voice.ts     formant voices (kunoichi breaths / hurt, general kiai / battle cry)
+ *   voice.ts     formant voices (Ren's breaths / hurt, general kiai / battle cry)
  *   music.ts     adaptive taiko ensemble + shakuhachi / koto line, stings
  *   ambience.ts  wind howl + gusts + whistle, snow hush, temple bell, lantern creak
  * The context starts on the first key or click (autoplay rules). "M" mutes (remembered).
@@ -604,7 +604,7 @@ export class GameAudio {
   }
 
   /**
-   * Near miss: his blade passes just by her — a tight airy swish (panned on the boss's side) and a
+   * Near miss: his blade passes just by Ren — a tight airy swish (panned on the boss's side) and a
    * low, slow "time-slow" swell underneath; music + ambience dip for the moment.
    */
   nearMiss(): void {
@@ -896,7 +896,7 @@ export class GameAudio {
     m.duck(0.5, 1.4, 1);
   }
 
-  /** The resurrection burst: she takes her feet — a rising swell, warm partials, a drum and a pluck. */
+  /** The resurrection burst: Ren takes his feet — a rising swell, warm partials, a drum and a pluck. */
   reviveBurst(): void {
     if (!this.ctx) return;
     const m = this.mix;
@@ -916,7 +916,7 @@ export class GameAudio {
     m.duck(0.45, 0.25, 0.9);
   }
 
-  /** Mikiri: her foot stamps his blade into the tiles — a heavy wood / metal crunch over a bass hit. */
+  /** Mikiri: Ren's foot stamps his blade into the tiles — a heavy wood / metal crunch over a bass hit. */
   mikiri(): void {
     if (!this.ctx) return;
     const m = this.mix;

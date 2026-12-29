@@ -1078,7 +1078,7 @@ const results = await page.evaluate(() => {
     check("ability 2: firecrackers break his wind-up (the blow never lands)", g.stats.hitsTaken === ht0, `hits taken +${g.stats.hitsTaken - ht0}`);
     cdTest("crackers", "ability2", 20, { dist: 2.6 });
 
-    // 3: Crow Step — she vanishes, reappears behind him, untouchable in between; a cut lands on his back.
+    // 3: Crow Step — Ren vanishes, reappears behind him, untouchable in between; a cut lands on his back.
     fresh(2.6);
     tap("ability3");
     let hidden = false, inv = false;
@@ -1093,7 +1093,7 @@ const results = await page.evaluate(() => {
     const ph0 = g.stats.playerHits;
     tap("attack");
     run(0.6);
-    check("ability 3: crow step vanishes her (untouchable) and puts her behind him for a free cut", hidden && inv && behind && bs === "stunned" && g.stats.playerHits > ph0, `vanished ${hidden}, invulnerable ${inv}, behind him ${behind}, boss ${bs}, back cut ${g.stats.playerHits > ph0}`);
+    check("ability 3: crow step vanishes Ren (untouchable) and puts him behind him for a free cut", hidden && inv && behind && bs === "stunned" && g.stats.playerHits > ph0, `vanished ${hidden}, invulnerable ${inv}, behind him ${behind}, boss ${bs}, back cut ${g.stats.playerHits > ph0}`);
     cdTest("crow", "ability3", 15, { dist: 2.6 });
 
     // Abilities are fight-only: on the title, 1-2-3 pick the difficulty and cast nothing.

@@ -97,7 +97,7 @@ export interface SkinnedConfig {
   trail: { color: number; intensity: number };
   /** Healing gourd held in a hand while these logical states play. */
   gourd?: Socket & { during: string[] };
-  /** Tint for the reused cloth + attached parts' materials (cloned), e.g. the kunoichi's scarf. */
+  /** Tint for the reused cloth + attached parts' materials (cloned), e.g. Ren's scarf. */
   clothTint?: number;
   /** Grazing-angle rim light on the model's own materials (reads against the low sun). */
   rim?: { color: number; strength: number };

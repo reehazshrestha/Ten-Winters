@@ -20,6 +20,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { Trail } from "../fx/Trail";
 import { mergeTimelines, offsetTimeline, resolveEvents, type ClipEvents, type Segment, type Timeline } from "./animEvents";
+import { groundLift } from "./groundLift";
 import type { Character } from "./Character";
 import type { Cloth, Sphere } from "./Cloth";
 import type { BodyVariant, Fighter, FighterRig } from "./Fighter";
@@ -130,6 +131,7 @@ export class SkinnedCharacter implements Fighter {
   readonly mixer: THREE.AnimationMixer;
   readonly clips = new Map<string, THREE.AnimationClip>();
   private readonly model: THREE.Object3D;
+  private baseModelY = 0;
   private readonly bones = new Map<string, THREE.Bone>();
   private readonly actions = new Map<string, THREE.AnimationAction[]>();
   /**
@@ -226,6 +228,7 @@ export class SkinnedCharacter implements Fighter {
     if (h > 1e-3) model.scale.multiplyScalar(cfg.height / h);
     model.rotation.y += cfg.yawOffset;
     model.position.y -= box.min.y * (h > 1e-3 ? cfg.height / h : 1);
+    this.baseModelY = model.position.y;
     this.rig.root.add(model);
     this.rig.root.updateMatrixWorld(true);
 
@@ -1307,8 +1310,18 @@ export class SkinnedCharacter implements Fighter {
     }
   }
 
+  /** Keep the current pose's lowest point on the snow (downed / rolling clips only). */
+  private applyGroundLift(): boolean {
+    const c = this.cur;
+    const want = this.baseModelY + (c ? groundLift(c.getClip().name, c.time, c.getClip().duration) : 0);
+    if (Math.abs(this.model.position.y - want) < 1e-5) return false;
+    this.model.position.y = want;
+    return true;
+  }
+
   private refresh(dt: number): void {
     const r = this.rig;
+    if (this.applyGroundLift()) this.rig.root.updateMatrixWorld(true);
     r.prevHiltW.copy(r.hiltW);
     r.prevTipW.copy(r.tipW);
     this.swordSocket.updateWorldMatrix(true, false);

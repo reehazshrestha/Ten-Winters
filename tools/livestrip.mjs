@@ -1,6 +1,6 @@
 // Frames of the live (stepped) game with a side camera on one fighter → shots/live_<name>_<i>.png.
 // Usage: node tools/livestrip.mjs <scenario> [frames] [every]
-//   guardwalk — the kunoichi strafes with her guard up; turn — she turns on the spot (lock-on);
+//   guardwalk — Ren strafes with his guard up; turn — he turns on the spot (lock-on);
 //   dodge — directional dodges; combo — the general's combo into a deflect; heal — the gourd.
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";

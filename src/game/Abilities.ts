@@ -14,9 +14,9 @@ export const ABILITY_IDS: readonly AbilityId[] = ["curse", "crackers", "crow"];
 export const ABILITY = {
   /** 1: purple fire wraps the blade. */
   curse: { cooldown: 30, duration: 9, dmg: 1.4, posture: 1.5, cast: 0.42, ignite: 0.16 },
-  /** 2: a fistful of firecrackers; he reels if he's in front of her and close. */
+  /** 2: a fistful of firecrackers; he reels if he's in front of Ren and close. */
   crackers: { cooldown: 20, cast: 0.45, fire: 0.12, range: 4.8, arc: 1.25, stun: [0.85, 0.6] as const },
-  /** 3: into the feathers, out behind him; he turns to find her. */
+  /** 3: into the feathers, out behind him; he turns to find Ren. */
   crow: { cooldown: 15, vanish: 0.16, appear: 0.34, end: 0.46, behind: 1.15, window: 0.75, turn: 2.4 },
 } as const;
 

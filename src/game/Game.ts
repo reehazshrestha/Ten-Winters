@@ -92,7 +92,7 @@ export interface DuelStats {
   blocks: number;
   hitsTaken: number;
   dodged: number;
-  /** Dodges whose i-frames carried her through a live blade (near-miss slow-mo). */
+  /** Dodges whose i-frames carried Ren through a live blade (near-miss slow-mo). */
   nearMisses: number;
   /** Those of them that ended in the full perfect-dodge flourish. */
   perfectDodges: number;
@@ -158,7 +158,7 @@ export class Game {
   private slowT = 1;
   private slowDur = 1;
   private slowScale = 1;
-  /** Resurrection cutscene: camera, bars and the rising slow-mo hold while she gets up. */
+  /** Resurrection cutscene: camera, bars and the rising slow-mo hold while Ren gets up. */
   private reviveCam = false;
   private reviveReal = 0;
   timeScale = 1;
@@ -188,7 +188,7 @@ export class Game {
   private finPlunged = false;
   private deflectChain = 0;
   private lastDeflectT = -9;
-  /** Fade levels of the steady glows (0..1): her curse and heal, his phase-2 rage. */
+  /** Fade levels of the steady glows (0..1): Ren's curse and heal, his phase-2 rage. */
   private curseK = 0;
   private healK = 0;
   private reviveK = 0;
@@ -722,7 +722,7 @@ export class Game {
       this.slowT += dt;
       ts = lerp(this.slowScale, 1, smooth(clamp(this.slowT / this.slowDur, 0, 1)));
     }
-    // Resurrection: time crawls while she pushes up, then eases back to full speed.
+    // Resurrection: time crawls while Ren pushes up, then eases back to full speed.
     if (this.reviveCam) {
       if (this.player.state === "revive") {
         this.reviveReal += dt;
@@ -971,7 +971,7 @@ export class Game {
         if (p.airborne) this.stats.sweepsJumped++;
         else this.stats.dodged++;
         this.nearMiss(true);
-        this.audio.whoosh(true, "boss"); // [audio hook] the sweep passing under / past her
+        this.audio.whoosh(true, "boss"); // [audio hook] the sweep passing under / past Ren
       }
       // Dodged through: the blade has passed. (In the air he can still land into it.)
       if (!p.airborne) b.hitDone[hi] = true;
@@ -1031,7 +1031,7 @@ export class Game {
   private postureHot = false;
 
   /**
-   * A dodge's i-frames carried her through a live blade: a beat of slow-mo, a cool flash, the whiff
+   * A dodge's i-frames carried Ren through a live blade: a beat of slow-mo, a cool flash, the whiff
    * cue. Stepping through it (rather than jumping or another invulnerability) is a perfect dodge:
    * deeper slow-mo, a blue-white flash and shockwave, and a blade-flick flourish when the step ends.
    * Once per attack, never stacking slow-mo on another slow-mo.
@@ -1320,7 +1320,7 @@ export class Game {
     const sw = p.swing!;
     const at = this.contact.clone();
     const out = _a.subVectors(p.pos, b.pos).setY(0.5).normalize().clone();
-    // The cut's travel (for the spray): from her toward him, a little up.
+    // The cut's travel (for the spray): from Ren toward him, a little up.
     const through = _c2.subVectors(b.pos, p.pos).setY(0.35).normalize().clone();
     b.postureIdle = 0;
     // Cursed blade (ability 1): more vitality and posture damage, but only on cuts that land.
@@ -1697,7 +1697,7 @@ export class Game {
 
   // ------------------------------------------------------------------ abilities
 
-  /** 2: the firecrackers go off in front of her; he reels if he's close and in front. */
+  /** 2: the firecrackers go off in front of Ren; he reels if he's close and in front. */
   private firecrackers(): void {
     const p = this.player;
     const b = this.boss;
@@ -1710,7 +1710,7 @@ export class Game {
     const dist = to.length();
     const ang = Math.abs(Math.atan2(Math.sin(Math.atan2(to.x, to.z) - p.yaw), Math.cos(Math.atan2(to.x, to.z) - p.yaw)));
     if (this.state === "fight" && b.stunnable && dist <= ABILITY.crackers.range && ang <= ABILITY.crackers.arc) {
-      // Interrupts whatever he was doing (a pending blow on her is cancelled with it).
+      // Interrupts whatever he was doing (a pending blow on Ren is cancelled with it).
       this.pending = null;
       this.releaseHolds();
       b.stun(ABILITY.crackers.stun[b.phase - 1], "mikiried");
@@ -1754,7 +1754,7 @@ export class Game {
     this.audio.crowAppear();
   }
 
-  /** Steady glows: purple fire on her blade, the heal's jade motes, his phase-2 rage. */
+  /** Steady glows: purple fire on Ren's blade, the heal's jade motes, his phase-2 rage. */
   private auras(g: number): void {
     const p = this.player;
     const b = this.boss;

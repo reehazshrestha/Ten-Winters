@@ -35,7 +35,7 @@ export class CameraRig {
   /** Lock-on toggled: follow rates ease in so the re-frame doesn't whip. */
   private swap = false;
   baseFov = 52;
-  /** Crow step: hold the shot on the feathers while she is gone, then a wide two-shot. */
+  /** Crow step: hold the shot on the feathers while Ren is gone, then a wide two-shot. */
   private holdT = 0;
   private wideT = 0;
   private wideCut = false;
@@ -103,12 +103,12 @@ export class CameraRig {
     this.trauma = Math.min(1, this.trauma + amount);
   }
 
-  /** She vanished: keep the frame on the burst instead of swinging round him. */
+  /** Ren vanished: keep the frame on the burst instead of swinging round him. */
   hold(t: number): void {
     this.holdT = t;
   }
 
-  /** She came out behind him: cut to a wider two-shot from her new side, then ease back in. */
+  /** Ren came out behind him: cut to a wider two-shot from his new side, then ease back in. */
   cutWide(): void {
     this.holdT = 0;
     this.wideT = 1.6;
@@ -238,7 +238,7 @@ export class CameraRig {
       rate = this.modeT < 0.05 ? 1000 : this.modeT < 0.3 ? 30 : 6;
       lookRate = this.modeT < 0.05 ? 1000 : 8;
     } else if (this.mode === "revive") {
-      // Resurrection: a low, side-on push-in on the shinobi as she pushes up, the keep behind her.
+      // Resurrection: a low, side-on push-in on Ren as he pushes up, the keep behind him.
       const ax = _v.subVectors(boss, player).setY(0);
       if (ax.lengthSq() < 1e-4) ax.set(0, 0, 1);
       ax.normalize();

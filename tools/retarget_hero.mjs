@@ -1,4 +1,4 @@
-// Puts the game's existing Mixamo clips (from assets_src/kunoichi-player.glb) onto a different
+// Puts the game's existing Mixamo clips (from the old hero rig, assets_src/kunoichi-player.glb) onto a different
 // humanoid skeleton, simplifies the mesh and packs it. No Blender needed.
 // Usage: node tools/retarget_hero.mjs assets_src/samurai-grab3d-rigged.glb public/assets/chars/player.glb
 import { NodeIO } from "@gltf-transform/core";

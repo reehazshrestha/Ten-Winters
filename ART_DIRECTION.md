@@ -30,7 +30,7 @@ Four colors. Everything on screen is one of these, or a darker or lighter shade 
 |---|---|---|---|
 | World | **Moon slate** | `#141B27` → `#5E6B82` → `#B7C3D8` | Sky, snow, stone, cloud sea, mountains, the boss's armour. All cold, low saturation. |
 | Heat | **Ember** | `#FF8A3C` (core `#FFE2B8`) | Deflect sparks, lanterns, windows, the warm bounce on the fighters. The only warm light in the world. |
-| Danger | **Blood** | `#B3121E` (bright `#FF3A28`) | Her scarf and sash, blood and ink, the peril kanji, the posture-break bead, the boss's phase-2 rage, the finisher moon. |
+| Danger | **Blood** | `#B3121E` (bright `#FF3A28`) | Ren's scarf and sash, blood and ink, the peril kanji, the posture-break bead, the boss's phase-2 rage, the finisher moon. |
 | Uncanny | **Curse violet** | `#7A3BD6` (core `#D9B8FF`, edge `#1A0B2A`) | Cursed Blade (ability 1) and nothing else. Purple fire is dark at the edges and pale at the heart, never neon. |
 
 **One exception: healing jade** `#7FD8B0`. It's soft, low in intensity and short, and used only for the gourd heal. It must never come back in any other effect.
@@ -51,16 +51,16 @@ Four colors. Everything on screen is one of these, or a darker or lighter shade 
 
 ## Silhouettes
 
-**The kunoichi (player)**
+**Ren (player)**
 - Slim and vertical. A single bright line of katana.
-- Her signature is the **blood-red scarf and sash ribbons streaming downwind**. They should be readable as a shape at thumbnail size.
-- She is warm against a cold world, and the warmest figure on screen except for effects.
-- Abilities may change her glow (curse violet, heal jade), but never her shape. You must still see her.
+- His signature is the **blood-red scarf and sash ribbons streaming downwind**. They should be readable as a shape at thumbnail size.
+- He is warm against a cold world, and the warmest figure on screen except for effects.
+- Abilities may change his glow (curse violet, heal jade), but never his shape. You must still see him.
 
 **The general (boss)**
 - Wide and heavy, a triangle: broad sode shoulders, the cape, a low stance.
 - The **horned kabuto must break the skyline or the moon** in key shots. The horns are his signature.
-- His armour is dark lacquer in moon slate, defined by the rim catching the edges and the plates. He is never lit warmer than she is.
+- His armour is dark lacquer in moon slate, defined by the rim catching the edges and the plates. He is never lit warmer than Ren is.
 - **Phase 2:** his colors stay the same, but blood-red and black heat comes off him: embers rising, heat shimmer, and eyes glowing blood-bright. The menpō mask reads as a face in the dark.
 
 ## Composition

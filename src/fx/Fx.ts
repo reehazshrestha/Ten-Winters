@@ -40,7 +40,7 @@ export class Fx {
   /** Dark smoke that rises (the curse's black edge, the rage's heat haze, the crow's shadow). */
   readonly haze = new Streaks(500, "ink");
   /**
-   * Steady glows that travel with a fighter (curse / heal on her, rage on him). Always in the
+   * Steady glows that travel with a fighter (curse / heal on Ren, rage on him). Always in the
    * scene (intensity 0 when off) so turning one on never recompiles a shader.
    */
   readonly herLight = new THREE.PointLight(0x9a5cff, 0, 2.2, 2);
@@ -185,7 +185,7 @@ export class Fx {
 
   /**
    * 1, burning: purple fire licking off the blade (pale at the heart, dark at the edges: a hot
-   * violet core and black-violet smoke) and its glow on her.
+   * violet core and black-violet smoke) and its glow on Ren.
    */
   curseBlade(hilt: THREE.Vector3, tip: THREE.Vector3, dt: number, k: number): void {
     const R = this.R;
@@ -222,7 +222,7 @@ export class Fx {
       _p.lerpVectors(hilt, tip, 0.15 + R() * 0.85);
       this.haze.spawn(_p.x + (R() - 0.5) * 0.06, _p.y + 0.04, _p.z + (R() - 0.5) * 0.06, (R() - 0.5) * 0.25, 0.5 + R() * 0.5, (R() - 0.5) * 0.25, 0.45 + R() * 0.35, 0.05 + R() * 0.05, 0.05, 0.1, 0.045, 0.165);
     }
-    // Violet light on her and a pool on the snow (short reach: no wash over the roof).
+    // Violet light on Ren and a pool on the snow (short reach: no wash over the roof).
     this.herLight.color.setHex(0x8a4cff);
     this.herLight.distance = 4;
     this.herLight.position.lerpVectors(hilt, tip, 0.55);
@@ -261,7 +261,7 @@ export class Fx {
     this.onPop?.(big);
   }
 
-  /** 3: a burst of black feathers and shadow where she was (or where she comes out). */
+  /** 3: a burst of black feathers and shadow where Ren was (or where he comes out). */
   feathersBurst(p: THREE.Vector3, n = 70): void {
     const R = this.R;
     // A vortex: flung out and round (tangential spin), then they seesaw slowly down (flutter, drag).
@@ -283,7 +283,7 @@ export class Fx {
     }
   }
 
-  /** Gourd: soft jade motes rising round her body while the medicine takes. */
+  /** Gourd: soft jade motes rising round Ren's body while the medicine takes. */
   healMotes(hips: THREE.Vector3, head: THREE.Vector3, dt: number, k: number): void {
     const R = this.R;
     const n = Math.floor(dt * 110 * k + R());
@@ -300,7 +300,7 @@ export class Fx {
     this.herLight.intensity = 0.8 * k;
   }
 
-  /** Resurrection: embers and pale motes rising off her as she pushes back up. */
+  /** Resurrection: embers and pale motes rising off Ren as he pushes back up. */
   reviveMotes(hips: THREE.Vector3, head: THREE.Vector3, dt: number, k: number): void {
     const R = this.R;
     const n = Math.floor(dt * 130 * k + R());
@@ -331,7 +331,7 @@ export class Fx {
     this.herLight.intensity = 0.9 * k;
   }
 
-  /** Resurrection burst: a shock of pale-warm motes and rising snow mist as she takes her feet. */
+  /** Resurrection burst: a shock of pale-warm motes and rising snow mist as Ren takes his feet. */
   reviveBurst(p: THREE.Vector3): void {
     const R = this.R;
     for (let i = 0; i < 110; i++) {
@@ -376,7 +376,7 @@ export class Fx {
     this.pulseLight(p, 26, 0xffb38a);
   }
 
-  /** Perfect dodge: a cool ring of speed motes and flecks off her as the blade passes through air. */
+  /** Perfect dodge: a cool ring of speed motes and flecks off Ren as the blade passes through air. */
   perfectDodge(p: THREE.Vector3): void {
     const R = this.R;
     for (let i = 0; i < 48; i++) {
@@ -492,7 +492,7 @@ export class Fx {
   }
 
   /**
-   * Her cut lands on him: a fan of dark blood-ink thrown along the blade's travel (no gore, it
+   * Ren's cut lands on him: a fan of dark blood-ink thrown along the blade's travel (no gore, it
    * reads as ink), a few lacquer chips, and with the curse a lick of violet fire off the wound.
    */
   cutSpray(p: THREE.Vector3, out: THREE.Vector3, k: number, cursed: boolean): void {

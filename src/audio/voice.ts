@@ -1,7 +1,7 @@
 /**
  * Synthesised voices: a soft glottal source (band-limited, harmonics falling 1/n^1.6) plus breath
  * noise, through three parallel formant band-passes. Kept short and low in the mix: exertion
- * breaths for the kunoichi, chest grunts / kiai for the general, one battle cry at his rise.
+ * breaths for Ren (male player), chest grunts / kiai for the general, one battle cry at his rise.
  */
 import type { Emitter, Mix } from "./mix";
 import { tanhCurve } from "./synth";
@@ -11,13 +11,12 @@ interface Vowel {
   g: [number, number, number];
 }
 
-// Female "ha" / "hu" / "a" and male "o" / "a" / "e" (formants in Hz).
+// Male "ha" / "hu" / "a" for Ren and "o" / "a" / "e" for the general (formants in Hz).
 const V = {
-  fHa: { f: [820, 1580, 2900], g: [1, 0.55, 0.25] } as Vowel,
-  fHu: { f: [460, 1150, 2700], g: [1, 0.35, 0.18] } as Vowel,
-  fA: { f: [900, 1450, 3000], g: [1, 0.6, 0.3] } as Vowel,
-  mO: { f: [500, 850, 2400], g: [1, 0.5, 0.18] } as Vowel,
+  mHa: { f: [650, 1200, 2550], g: [1, 0.5, 0.22] } as Vowel,
+  mHu: { f: [360, 800, 2350], g: [1, 0.35, 0.18] } as Vowel,
   mA: { f: [700, 1150, 2500], g: [1, 0.55, 0.22] } as Vowel,
+  mO: { f: [500, 850, 2400], g: [1, 0.5, 0.18] } as Vowel,
   mE: { f: [480, 1750, 2500], g: [1, 0.45, 0.2] } as Vowel,
 };
 
@@ -154,16 +153,16 @@ export class Voices {
     };
   }
 
-  // ------------------------------------------------------------------ kunoichi
+  // ------------------------------------------------------------------ Ren (player)
 
   /** Attack exertion: a short breathy "ha" (quiet; `heavy` a touch fuller). */
   playerAttack(t: number, heavy: boolean): void {
     if (t - this.lastP < 0.45) return;
     this.lastP = t;
-    const f = 300 + Math.random() * 40;
+    const f = 135 + Math.random() * 22;
     this.say(this.mix.em.pv, t, {
-      vowel: heavy ? V.fA : V.fHa,
-      to: V.fHu,
+      vowel: heavy ? V.mA : V.mHa,
+      to: V.mHu,
       f0: [f * 1.05, f * 1.12, f * 0.82],
       dur: heavy ? 0.24 : 0.15,
       gain: heavy ? 0.5 : 0.34,
@@ -176,17 +175,17 @@ export class Voices {
   playerEffort(t: number): void {
     if (t - this.lastP < 0.6) return;
     this.lastP = t;
-    const f = 320 + Math.random() * 30;
-    this.say(this.mix.em.pv, t, { vowel: V.fHu, f0: [f, f * 1.05, f * 0.9], dur: 0.12, gain: 0.26, breath: 0.85 });
+    const f = 145 + Math.random() * 20;
+    this.say(this.mix.em.pv, t, { vowel: V.mHu, f0: [f, f * 1.05, f * 0.9], dur: 0.12, gain: 0.26, breath: 0.85 });
   }
 
   /** Hurt: a sharp, pained "ah" (bigger when `big`). */
   playerHurt(t: number, big = false): void {
     this.lastP = t;
-    const f = 340 + Math.random() * 50;
+    const f = 155 + Math.random() * 25;
     this.say(this.mix.em.pv, t, {
-      vowel: V.fA,
-      to: V.fHu,
+      vowel: V.mA,
+      to: V.mHu,
       f0: [f * 1.15, f * 1.0, f * 0.7],
       dur: big ? 0.42 : 0.26,
       gain: big ? 0.34 : 0.26,
@@ -198,7 +197,7 @@ export class Voices {
 
   /** After the gourd: a relieved exhale. */
   playerExhale(t: number): void {
-    this.say(this.mix.em.pv, t, { vowel: V.fHa, to: V.fHu, f0: [250, 240, 200], dur: 0.5, gain: 0.26, breath: 0.92 });
+    this.say(this.mix.em.pv, t, { vowel: V.mHa, to: V.mHu, f0: [118, 112, 96], dur: 0.5, gain: 0.26, breath: 0.92 });
   }
 
   // ------------------------------------------------------------------ general

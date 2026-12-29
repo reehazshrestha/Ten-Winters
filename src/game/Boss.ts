@@ -255,9 +255,9 @@ export class Boss {
   private openHits = 0;
   /** How long the current `recover` opening lasts. */
   private recoverFor = 0.6;
-  /** How long the current `stunned` opening lasts (firecrackers, losing her to the crow step). */
+  /** How long the current `stunned` opening lasts (firecrackers, losing Ren to the crow step). */
   private stunFor = 1;
-  /** Stunned by the crow step: he turns to where she went (slowly), not where she is. */
+  /** Stunned by the crow step: he turns to where Ren went (slowly), not where he is. */
   private stunTurn = 0;
   /** Answer to a deflected cut, started after DIFFICULTY.counterDelay on guard. */
   private pendingCounter: string | null = null;
@@ -687,7 +687,7 @@ export class Boss {
         this.vel.multiplyScalar(Math.exp(-dt * 7));
         if (this.stunTurn > 0) this.yaw = approachAngle(this.yaw, face, dt * this.stunTurn);
         // He shakes it off and answers (Sekiro: a stun is an opening, not a free fight): guard up,
-        // turn to her, then the long string. Deflect it and the stun paid twice; mash and you eat it.
+        // turn to Ren, then the long string. Deflect it and the stun paid twice; mash and you eat it.
         if (this.stateT > this.stunFor) {
           if (this.passive) this.backToIdle(0.35);
           else this.counter();
@@ -906,7 +906,7 @@ export class Boss {
 
   /**
    * Knocked out of whatever he was doing and open for `t` seconds: the firecrackers (he reels,
-   * `turn` 0), or the crow step (he lost her and turns to find her at `turn` rad/s).
+   * `turn` 0), or the crow step (he lost Ren and turns to find him at `turn` rad/s).
    */
   stun(t: number, clip = "flinch", turn = 0): void {
     this.opened();
