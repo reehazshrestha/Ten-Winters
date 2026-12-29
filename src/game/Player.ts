@@ -19,6 +19,7 @@ import { DIFFICULTY } from "./difficulty";
 export type PState =
   | "move"
   | "dodge"
+  | "perfect"
   | "attack"
   | "airAttack"
   | "deflect"
@@ -146,6 +147,10 @@ export class Player {
   private healLeft = 0;
   private sipped = false;
   private grace = 0;
+  /** Revive animation stage: 0 = pushing up off the tiles, 1 = the rising burst. */
+  reviveStage = 0;
+  /** A dodge's i-frames have slipped a live blow: flourish once the roll ends. */
+  private perfectPending = false;
   private dodgeDir = new THREE.Vector3();
   /** Direction of the last dodge relative to her facing (for the dodge sound). */
   dodgeSide: "forward" | "back" | "left" | "right" = "back";
@@ -173,6 +178,8 @@ export class Player {
     this.rez = REZ.charges;
     this.healLeft = 0;
     this.grace = 0;
+    this.reviveStage = 0;
+    this.perfectPending = false;
     this.kicks = 0;
     this.mikiriArmed = false;
     this.abil.reset();
@@ -188,6 +195,11 @@ export class Player {
   }
 
   enter(s: PState): void {
+    // Leaving the revive beat (naturally or because the game cut it short) drops its grace with it.
+    if (this.state === "revive" && s !== "revive") this.grace = 0;
+    if (s === "revive") this.reviveStage = 0;
+    else if (this.state === "revive") this.reviveStage = 0;
+    this.perfectPending = false;
     this.state = s;
     this.stateT = 0;
   }
@@ -299,13 +311,34 @@ export class Player {
         this.events.push("dodgeLand");
         this.running = !!input && input.isHeld("dodge");
         this.mikiriArmed = false;
-        this.enter("move");
-        this.setClip(this.running ? "run" : "idle", 0.15);
+        if (this.perfectPending) {
+          this.running = false;
+          this.enter("perfect");
+          this.setClip("perfect", 0.05);
+        } else {
+          this.enter("move");
+          this.setClip(this.running ? "run" : "idle", 0.15);
+        }
       } else if (this.stateT > 0.3 && input) {
         if (input.consume("attack", BUFFER.attack)) return this.startSwing(SWINGS[0], 0);
         if (this.freshGuard(input, BUFFER.block)) return this.startDeflect();
         if (this.stateT > 0.32 && input.consume("jump", BUFFER.jump)) return this.startJump();
         if (this.tryAbility(input)) return;
+      }
+    } else if (s === "perfect") {
+      // The blade-flick flourish after slipping a blow: brief, and any action cancels it.
+      this.vel.multiplyScalar(Math.exp(-dt * 9));
+      if (locked || dist < GUARD_FACE) this.yaw = approachAngle(this.yaw, faceYaw, dt * 12);
+      if (input && this.stateT > 0.06) {
+        if (input.consume("attack", BUFFER.attack)) return this.startSwing(SWINGS[0], 0);
+        if (input.consume("dodge", BUFFER.dodge)) return dodgeNow();
+        if (this.freshGuard(input, BUFFER.block)) return this.startDeflect();
+        if (input.consume("jump", BUFFER.jump)) return this.startJump();
+        if (this.tryAbility(input)) return;
+      }
+      if (this.stateT >= this.ch.timeline("perfect").end) {
+        this.enter("move");
+        this.setClip(input && input.isHeld("block") ? "guard" : "idle", 0.12);
       }
     } else if (s === "attack" && this.swing) {
       const sw = this.swing;
@@ -484,10 +517,17 @@ export class Player {
       }
     } else if (s === "revive") {
       this.vel.set(0, 0, 0);
-      const tl = this.ch.timeline("revive");
-      if (this.stateT >= tl.end) {
-        this.grace = REVIVE_GRACE;
+      if (this.reviveStage === 0) {
+        // Push up off the tiles; then the rising burst as she takes her feet.
+        if (this.stateT >= this.ch.timeline("revive").end) {
+          this.reviveStage = 1;
+          this.stateT = 0;
+          this.setClip("reviveBurst", 0.08);
+          this.events.push("reviveBurst");
+        }
+      } else if (this.stateT >= this.ch.timeline("reviveBurst").end) {
         this.enter("move");
+        this.grace = REVIVE_GRACE;
         this.setClip("idle", 0.2);
       }
     } else if (s === "thrown") {
@@ -621,6 +661,7 @@ export class Player {
     if (!locked && ahead) this.yaw = Math.atan2(this.dodgeDir.x, this.dodgeDir.z);
     else if (toward > 0.7) this.yaw = faceYaw;
     this.running = false;
+    this.perfectPending = false;
     this.enter("dodge");
     {
       const cy = Math.cos(this.yaw);
@@ -713,8 +754,14 @@ export class Player {
     this.posture = 0;
     this.postureIdle = 0;
     this.vel.set(0, 0, 0);
+    this.perfectPending = false;
     this.enter("revive");
     this.setClip("revive", 0.15);
+  }
+
+  /** A dodge's i-frames carried her through a live blow: arm the flourish for when the roll ends. */
+  perfectDodge(): void {
+    if (this.state === "dodge") this.perfectPending = true;
   }
 
   step(dt: number, wind: THREE.Vector3, t: number): void {

@@ -244,6 +244,13 @@ export class Shinobi extends Character {
       heal: new Clip("heal", [k(0, S), k(0.3, DRINK_UP), k(0.45, DRINK), k(0.72, DRINK), k(1.0, S)]),
       mikiri: new Clip("mikiri", [k(0, DODGE_LOW), k(0.08, MK_STEP), k(0.16, MK_STOMP), k(0.62, pose(MK_STOMP, { hipY: -0.18 })), k(1.05, S)]),
       revive: new Clip("revive", [k(0, DOWN), k(0.55, KNEEL), k(1.1, pose(KNEEL, { chestPitch: 0.2, head: -0.1 })), k(1.45, S2), k(1.7, S)]),
+      reviveBurst: new Clip("reviveBurst", [k(0, pose(KNEEL, { chestPitch: 0.25 })), k(0.25, pose(S2, { hipY: -0.08 })), k(0.6, pose(G, { chestPitch: 0.1 })), k(1.15, S)]),
+      perfect: new Clip("perfect", [
+        k(0, pose(S, { grip: [0.24, 1.1, 0.22], chestPitch: 0.1 })),
+        k(0.12, pose(S, { grip: [0.34, 1.15, 0.3], dir: [0.7, 0.5, 0.35], chestPitch: 0.16 })),
+        k(0.3, pose(S, { grip: [0.2, 1.05, 0.28], dir: [0.2, 0.4, 0.9], chestPitch: 0.08 })),
+        k(0.45, S),
+      ]),
       thrown: new Clip("thrown", [k(0, HIT), k(0.4, LIFTED), k(0.62, pose(LIFTED, { rootY: 0.5 })), k(0.74, DOWN), k(1.15, DOWN), k(1.5, KNEEL), k(1.9, S)]),
       deathblow: new Clip("deathblow", [k(0, S), k(0.2, F_GRAB, true), k(0.31, F_PLUNGE), k(0.7, pose(F_PLUNGE, { lean: 0.26 })), k(0.9, F_OUT), k(1.15, F_FLICK), k(1.45, S)]),
       // Abilities: a throw from the off hand, igniting the blade, the crow step's vanish.

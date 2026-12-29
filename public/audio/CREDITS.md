@@ -51,3 +51,14 @@ loudness-normalised with ffmpeg `loudnorm=I=-18:TP=-1.5:LRA=11`. No TTS model ru
 | b_mas_start | MASATORA | am_fenrir | a | 0.88 | asetrate=24000*0.92,aresample=24000,aecho=0.8:0.55:28:0.22 |
 | b_mas_peril | MASATORA | am_fenrir | a | 0.88 | asetrate=24000*0.92,aresample=24000,aecho=0.8:0.55:28:0.22 |
 | b_mas_win | MASATORA | am_fenrir | a | 0.88 | asetrate=24000*0.92,aresample=24000,aecho=0.8:0.55:28:0.22 |
+
+# SFX credits
+
+Recorded CC0 1.0 effects in `public/assets/sfx/` (full list, source files and processing in `docs/CREDITS.md`);
+built by `tools/sfx/make_sfx.py` (trimmed, mono 44.1 kHz, peak-normalised OGG Vorbis, 479 KB total, budget 3 MB):
+
+- `clang_0..4.ogg`, `deathblow_0..1.ogg`: StarNinjas, "20 Sword Sound Effects (Attacks and Clashes)", https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes (CC0 1.0).
+- `blockThud_0..3.ogg`, `hitFlesh_0..3.ogg`, `guardBreak_0..1.ogg`: Kenney, "Impact Sounds", https://kenney.nl (CC0 1.0; mirror github.com/Boyquotes/kenney-impact-sounds-for-godot, LICENSE CC0 1.0).
+- `whoosh_0..3.ogg`, `whooshHeavy_0..2.ogg`: artisticdude, "Swishes Sound Pack", https://opengameart.org/content/swishes-sound-pack (CC0 1.0).
+- `snow_0..5.ogg`, `land_0..5.ogg`: Corsica_S, "42 Snow and Gravel Footsteps", https://opengameart.org/content/42-snow-and-gravel-footsteps (CC0 1.0 per page/readme).
+- `draw_0..1.ogg`, `sheathe_0..1.ogg`: Vehicle, "Fantasy Weapons and Apparel SFX Library", https://opengameart.org/content/fantasy-weapons-and-apparel-sfx-library (CC0 1.0 per page/readme).

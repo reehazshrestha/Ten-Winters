@@ -300,6 +300,125 @@ export class Fx {
     this.herLight.intensity = 0.8 * k;
   }
 
+  /** Resurrection: embers and pale motes rising off her as she pushes back up. */
+  reviveMotes(hips: THREE.Vector3, head: THREE.Vector3, dt: number, k: number): void {
+    const R = this.R;
+    const n = Math.floor(dt * 130 * k + R());
+    for (let i = 0; i < n; i++) {
+      const a = R() * Math.PI * 2;
+      const r = 0.18 + R() * 0.32;
+      _p.lerpVectors(hips, head, R() * 1.15 - 0.45);
+      const v = 0.6 + R() * 0.8;
+      const hot = R() < 0.3;
+      this.wisps.spawn(
+        _p.x + Math.cos(a) * r,
+        Math.max(0.04, _p.y),
+        _p.z + Math.sin(a) * r,
+        -Math.cos(a) * 0.12,
+        0.35 + R() * 0.5,
+        -Math.sin(a) * 0.12,
+        0.55 + R() * 0.6,
+        0.008 + R() * 0.012,
+        0.004,
+        hot ? 3.2 * v : 1.1 * v,
+        hot ? 0.9 * v : 0.28 * v,
+        hot ? 0.42 * v : 0.18 * v,
+      );
+    }
+    this.herLight.color.setHex(0xff7a52);
+    this.herLight.distance = 2.6;
+    this.herLight.position.lerpVectors(hips, head, 0.5);
+    this.herLight.intensity = 0.9 * k;
+  }
+
+  /** Resurrection burst: a shock of pale-warm motes and rising snow mist as she takes her feet. */
+  reviveBurst(p: THREE.Vector3): void {
+    const R = this.R;
+    for (let i = 0; i < 110; i++) {
+      const a = R() * Math.PI * 2;
+      const sp = 1.6 + R() * 3.4;
+      const hot = R() < 0.4;
+      this.wisps.spawn(
+        p.x + (R() - 0.5) * 0.3,
+        Math.max(0.05, p.y - 0.5 + R() * 0.7),
+        p.z + (R() - 0.5) * 0.3,
+        Math.cos(a) * sp,
+        0.6 + R() * 2.2,
+        Math.sin(a) * sp,
+        0.4 + R() * 0.6,
+        0.012 + R() * 0.02,
+        0.004,
+        hot ? 4.2 : 1.6,
+        hot ? 1.3 : 0.42,
+        hot ? 0.6 : 0.22,
+      );
+    }
+    for (let i = 0; i < 56; i++) {
+      const a = R() * Math.PI * 2;
+      const sp = 1.2 + R() * 2.6;
+      const v = 0.45 + R() * 0.12;
+      this.dust.spawn(
+        p.x + Math.cos(a) * 0.2,
+        0.08 + R() * 0.12,
+        p.z + Math.sin(a) * 0.2,
+        Math.cos(a) * sp,
+        0.3 + R() * 0.7,
+        Math.sin(a) * sp,
+        0.45 + R() * 0.4,
+        0.02 + R() * 0.03,
+        0.03,
+        v,
+        v * 0.98,
+        v * 1.06,
+      );
+    }
+    this.flash.fire(p, 1.8, new THREE.Color(4.4, 2.8, 2.0), 0.24, 0, 0.45);
+    this.pulseLight(p, 26, 0xffb38a);
+  }
+
+  /** Perfect dodge: a cool ring of speed motes and flecks off her as the blade passes through air. */
+  perfectDodge(p: THREE.Vector3): void {
+    const R = this.R;
+    for (let i = 0; i < 48; i++) {
+      const a = R() * Math.PI * 2;
+      const sp = 2.0 + R() * 2.8;
+      this.wisps.spawn(
+        p.x + Math.cos(a) * 0.16,
+        Math.max(0.08, p.y - 0.55 + R() * 0.95),
+        p.z + Math.sin(a) * 0.16,
+        Math.cos(a) * sp,
+        (R() - 0.35) * 0.7,
+        Math.sin(a) * sp,
+        0.16 + R() * 0.2,
+        0.01 + R() * 0.012,
+        0.004,
+        1.3,
+        2.4,
+        4.0,
+      );
+    }
+    for (let i = 0; i < 16; i++) {
+      coneDir(_side.set(0, 1, 0), 1.4, R, _d);
+      const sp = 2.5 + R() * 4;
+      this.flecks.spawn(
+        p.x,
+        Math.max(0.1, p.y),
+        p.z,
+        _d.x * sp,
+        _d.y * sp,
+        _d.z * sp,
+        0.22 + R() * 0.25,
+        0.009 + R() * 0.008,
+        0.02,
+        1.6,
+        2.8,
+        4.6,
+      );
+    }
+    this.flash.fire(p, 1.4, new THREE.Color(2.6, 3.6, 5.4), 0.16, 0, 0.35);
+    this.pulseLight(p, 22, 0xbfe0ff);
+  }
+
   /**
    * Phase 2: red-black heat off his armour: embers rising off the plates, dark heat haze, and the
    * eyes in the menpo burning (two tiny hot points a few cm in front of the face).

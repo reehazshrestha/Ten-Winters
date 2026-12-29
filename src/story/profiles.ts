@@ -20,6 +20,8 @@ export interface ArenaMood {
 }
 
 export interface BossProfile {
+  /** Drum-kit id for the score ("jinpachi", "kagemaru", "masatora"). */
+  id: "jinpachi" | "kagemaru" | "masatora";
   kanji: string;
   latin: string;
   /** Deathblows needed. */
@@ -50,8 +52,9 @@ export interface BossProfile {
 }
 
 export const JINPACHI: BossProfile = {
-  // Starting values from 02-BOSSES.md were tuned up for a one-life boss: a masher could outlast 0.6/0.7.
-  kanji: "甚八", latin: "Jinpachi the Gatekeeper", lives: 1, vitality: 2.6, posture: 1.5, tempo: 0.95, gap: 0.8,
+  id: "jinpachi",
+  // Starting values from 02-BOSSES.md were tuned up for a one-life boss: a masher could outlast 0.6/0.7. With the revive cutscene giving the player a second life, a 20-seed masher sample set vitality 3.0, tempo 1.1 and gap 0.65 while learners and casual players still win.
+  kanji: "甚八", latin: "Jinpachi the Gatekeeper", lives: 1, vitality: 3.0, posture: 1.5, tempo: 1.1, gap: 0.65,
   allowed: ["combo", "overhead", "thrust"],
   picks: { combo: 0.45, overhead: 0.35, thrust: 0.12, idle: 0.08 },
   opening: ["combo", "overhead", "thrust"],
@@ -66,8 +69,9 @@ export const JINPACHI: BossProfile = {
 };
 
 export const KAGEMARU: BossProfile = {
-  // Tuned up from the starting 0.75/0.85 so the one-life captain can beat a masher.
-  kanji: "影丸", latin: "Kagemaru the Masked", lives: 1, vitality: 1.7, posture: 1.3, tempo: 1.08, gap: 0.75,
+  id: "kagemaru",
+  // Tuned up from the starting 0.75/0.85 so the one-life captain can beat a masher; with the revive second life, vitality 2.3, tempo 1.12 and gap 0.65 keep masher wins to 1 in 20 while learners and casual players still win.
+  kanji: "影丸", latin: "Kagemaru the Masked", lives: 1, vitality: 2.3, posture: 1.3, tempo: 1.12, gap: 0.65,
   allowed: ["flurry", "comboDelay", "thrust", "sweep", "combo"],
   picks: { flurry: 0.22, comboDelay: 0.22, thrust: 0.24, sweep: 0.18, combo: 0.14 },
   opening: ["thrust", "comboDelay", "sweep", "flurry"],
@@ -77,6 +81,7 @@ export const KAGEMARU: BossProfile = {
 };
 
 export const MASATORA: BossProfile = {
+  id: "masatora",
   kanji: "鬼影 正虎", latin: "Onikage Masatora", lives: 2, vitality: 1, posture: 1, tempo: 1, gap: 1,
   body: undefined,
   arena: { time: "night", weather: "blizzard" },

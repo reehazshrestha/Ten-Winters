@@ -205,11 +205,13 @@ export class GameAudio {
     if (!this.ctx) return;
     // A supplied soundtrack plays behind everything: menu and fights share one section.
     this.music.silence(this.track.set(this.inScene ? "scene" : "fight"));
-    if (state !== this.sceneName) {
+    // A story cutscene over a live fight takes over the score with its quiet variation.
+    const eff = this.inScene ? "cutscene" : state;
+    if (eff !== this.sceneName) {
       const prev = this.sceneName;
-      this.sceneName = state;
-      this.music.setScene(state);
-      if (state === "victory" && prev !== "victory") this.mix.setSceneDuck(1);
+      this.sceneName = eff;
+      this.music.setScene(eff);
+      if (eff === "victory" && prev !== "victory") this.mix.setSceneDuck(1);
     }
     this.music.phase = phase;
     if (charging !== this.charging) {
@@ -267,22 +269,20 @@ export class GameAudio {
     // Chains: a slight climb (+1.2% a step, capped) with an alternating low/high answer, like a rhythm.
     const pitch = hero ? (1 + Math.min(this.chainN, 4) * 0.012) * (this.chainN % 2 ? 0.965 : 1) * rand(0.985, 1.015) : 0.94 * rand(0.97, 1.03);
     const P = power;
-    if (this.samples.play(d, t, "clash", 0.75 * P, hero ? pitch : 0.82)) {
-      this.samples.play(d, t, "ring", 0.6 * P, hero ? 1.1 * pitch : 0.9);
-      m.osc(d, t, 190, 70, 0.16, 0.5 * P); // the arms taking the blow
-      if (hero) m.duck(this.chainN > 0 ? 0.55 : 0.4, 0.12, 0.6);
-      return;
-    }
+    const rec = this.samples.play(d, t, "clang", 0.85 * P, hero ? pitch : 0.82);
+    if (rec) this.samples.play(d, t, "ring", 0.55 * P, hero ? 1.1 * pitch : 0.9);
+    // Recorded steel sits over a reduced synth layer; without recordings the synth is the whole sound.
+    const Q = P * (rec ? 0.32 : 1);
     // Crack: a hard, very short broadband click plus a bright sizzle.
-    m.noiseHit(d, t, 0.018, "highpass", 1800, 0.7, 0.22 * P, { attack: 0.0005 });
-    m.noiseHit(d, t, 0.006, "lowpass", 9000, 0.5, 0.1 * P, { attack: 0.0003 });
-    m.noiseHit(d, t + 0.002, 0.16, "bandpass", 4200 * pitch, 1.1, 0.14 * P, { to: 2600, verb: 0.3 });
+    m.noiseHit(d, t, 0.018, "highpass", 1800, 0.7, 0.22 * Q, { attack: 0.0005 });
+    m.noiseHit(d, t, 0.006, "lowpass", 9000, 0.5, 0.1 * Q, { attack: 0.0003 });
+    m.noiseHit(d, t + 0.002, 0.16, "bandpass", 4200 * pitch, 1.1, 0.14 * Q, { to: 2600, verb: 0.3 });
     // The "clang" mass: a mid band of noise under the modes.
-    m.noiseHit(d, t, 0.06, "bandpass", 2000 * pitch, 2, 0.3 * P);
+    m.noiseHit(d, t, 0.06, "bandpass", 2000 * pitch, 2, 0.3 * Q);
     // Body thump (the arms taking the blow).
-    m.osc(d, t, 190, 70, 0.16, 0.6 * P);
-    m.osc(d, t, 420 * pitch, 380 * pitch, 0.22, 0.12 * P); // low-mid body
-    m.noiseHit(d, t, 0.05, "bandpass", 700, 1, 0.3 * P);
+    m.osc(d, t, 190, 70, 0.16, 0.6 * Q);
+    m.osc(d, t, 420 * pitch, 380 * pitch, 0.22, 0.12 * Q); // low-mid body
+    m.noiseHit(d, t, 0.05, "bandpass", 700, 1, 0.3 * Q);
     // Steel modes: free-free bar ratios + plate-ish extras, each a detuned pair (beating shimmer).
     const base = 650 * pitch;
     const ring = hero ? 1 + power * 0.35 : 0.5 + power * 0.5;
@@ -305,15 +305,15 @@ export class GameAudio {
     for (const [r, g, dec] of modes) {
       const f = base * r * rand(0.994, 1.006);
       const dur = dec * ring;
-      const gg = g * P * 1.7;
+      const gg = g * Q * 1.7;
       m.osc(ringBus, t, f, f, dur, gg, { attack: 0.0008, verb: hero ? 0.35 : 0.2 });
       m.osc(ringBus, t, f * rand(1.003, 1.007), f, dur * 0.8, gg * 0.7, { attack: 0.0008, verb: hero ? 0.25 : 0.15 });
     }
     if (hero) {
       // A high glassy overtone that blooms slightly late — the "shing" that lingers.
-      m.osc(ringBus, t + 0.01, base * 3.3, base * 3.3, 1.0, 0.014, { attack: 0.03, verb: 0.5 });
-      m.duck(this.chainN > 0 ? 0.55 : 0.4, 0.12, 0.6);
+      m.osc(ringBus, t + 0.01, base * 3.3, base * 3.3, 1.0, 0.014 * Q, { attack: 0.03, verb: 0.5 });
     }
+    if (hero || rec) m.duck(hero && this.chainN > 0 ? 0.55 : 0.4, 0.12, 0.6);
   }
 
   /** Regular block: duller, heavier metal on metal — short low modes, a heavy knock, grit. */
@@ -323,21 +323,18 @@ export class GameAudio {
     const t = m.now;
     const d = m.em.c.in;
     const p = rand(0.93, 1.07);
-    if (this.samples.play(d, t, "heavy", 0.9)) {
-      this.samples.play(d, t, "plate", 0.6, 0.85);
-      m.osc(d, t, 160, 60, 0.22, 1);
-      m.duck(0.8, 0.03, 0.25);
-      return;
-    }
-    m.osc(d, t, 160, 60, 0.22, 1.5);
-    m.noiseHit(d, t, 0.1, "bandpass", 850 * p, 0.9, 1.2);
-    m.noiseHit(d, t, 0.012, "highpass", 1800, 0.7, 0.35, { attack: 0.0005 });
-    m.noiseHit(d, t + 0.004, 0.07, "bandpass", 2600 * p, 2, 0.12, { to: 1600 });
+    const rec = this.samples.play(d, t, "blockThud", 0.9, p);
+    const Q = rec ? 0.32 : 1;
+    m.osc(d, t, 160, 60, 0.22, 1.5 * Q);
+    m.noiseHit(d, t, 0.1, "bandpass", 850 * p, 0.9, 1.2 * Q);
+    m.noiseHit(d, t, 0.012, "highpass", 1800, 0.7, 0.35 * Q, { attack: 0.0005 });
+    m.noiseHit(d, t + 0.004, 0.07, "bandpass", 2600 * p, 2, 0.12 * Q, { to: 1600 });
     for (const [r, g, dec] of [[1, 0.06, 0.28], [2.41, 0.035, 0.18], [3.7, 0.02, 0.12]] as const) {
       const f = 470 * p * r;
-      m.osc(d, t, f, f * 0.99, dec, g * 2.8, { verb: 0.15 });
-      m.osc(d, t, f * 1.006, f, dec * 0.8, g * 1.6);
+      m.osc(d, t, f, f * 0.99, dec, g * 2.8 * Q, { verb: 0.15 });
+      m.osc(d, t, f * 1.006, f, dec * 0.8, g * 1.6 * Q);
     }
+    if (rec) m.duck(0.8, 0.03, 0.25);
   }
 
   /** Player's sword lands on the general: lacquered armour (plates clack) or cloth. */
@@ -346,29 +343,26 @@ export class GameAudio {
     const m = this.mix;
     const t = m.now;
     const d = m.em.b.in;
-    if (this.samples.play(d, t, "slice", 0.8)) {
-      this.samples.play(d, t, "punch", 0.9);
-      if (armour) this.samples.play(d, t + 0.012, "plate", 0.7, 1.15);
-      if (Math.random() < 0.45) this.voice.bossGrunt(t + 0.03);
-      m.duck(0.75, 0.03, 0.3);
-      return;
-    }
+    const flesh = this.samples.play(d, t, "hitFlesh", 0.9);
+    const slice = this.samples.play(d, t, "slice", 0.8);
+    if (flesh && armour) this.samples.play(d, t + 0.012, "plate", 0.6, 1.15);
+    const Q = flesh || slice ? 0.3 : 1;
     // Slice.
-    m.noiseHit(d, t, 0.12, "bandpass", 3800, 0.9, 1.4, { to: 1400 });
+    m.noiseHit(d, t, 0.12, "bandpass", 3800, 0.9, 1.4 * Q, { to: 1400 });
     // Meat.
-    m.osc(d, t, 170, 55, 0.18, 2.4);
-    m.noiseHit(d, t, 0.08, "lowpass", 600, 0.8, 2.2);
+    m.osc(d, t, 170, 55, 0.18, 2.4 * Q);
+    m.noiseHit(d, t, 0.08, "lowpass", 600, 0.8, 2.2 * Q);
     if (armour) {
       // Lamellar plates: three quick bright clacks with short inharmonic rings.
       for (let i = 0; i < 3; i++) {
         const at = t + i * rand(0.008, 0.016);
         const f = rand(1100, 1700);
-        m.osc(d, at, f, f, 0.09, 0.17, { verb: 0.1 });
-        m.osc(d, at, f * 2.32, f * 2.3, 0.05, 0.08);
-        m.noiseHit(d, at, 0.01, "bandpass", 3000, 1.5, 0.6);
+        m.osc(d, at, f, f, 0.09, 0.17 * Q, { verb: 0.1 });
+        m.osc(d, at, f * 2.32, f * 2.3, 0.05, 0.08 * Q);
+        m.noiseHit(d, at, 0.01, "bandpass", 3000, 1.5, 0.6 * Q);
       }
     } else {
-      m.noiseHit(d, t, 0.16, "bandpass", 1200, 0.7, 0.5, { to: 500 });
+      m.noiseHit(d, t, 0.16, "bandpass", 1200, 0.7, 0.5 * Q, { to: 500 });
     }
     if (Math.random() < 0.45) this.voice.bossGrunt(t + 0.03);
     m.duck(0.8, 0.03, 0.25);
@@ -406,21 +400,16 @@ export class GameAudio {
     const peakF = (boss ? (heavy ? 900 : 1300) : heavy ? 1700 : 2400) * j;
     const g = (boss ? (heavy ? 0.42 : 0.32) : heavy ? 0.32 : 0.24) * 1.6;
     const rate = (boss ? 0.78 : 1.05) * (heavy ? 0.85 : 1);
-    if (this.samples.play(d, t, "swing", heavy ? 0.85 : 0.6, rate)) {
-      // Air rush under the recording gives the swing its weight.
-      m.noiseHit(d, t, dur * 1.1, "bandpass", peakF * 0.3, 0.8, g * 0.4, { to: peakF * 0.7, shape: 0.5 });
-      if (boss && heavy && Math.random() < 0.7) this.voice.bossKiai(t - 0.04, Math.random() < 0.4);
-      else if (!boss && Math.random() < (heavy ? 0.4 : 0.15)) this.voice.playerAttack(t, heavy);
-      return;
-    }
+    const rec = this.samples.play(d, t, heavy ? "whooshHeavy" : "whoosh", heavy ? 0.85 : 0.6, rate);
+    const Q = rec ? 0.35 : 1;
     // Blade: narrow swept band (the tonal "vwish").
-    m.noiseHit(d, t, dur, "bandpass", peakF * 0.45, 4.5, g, { to: peakF, shape: 0.55, verb: 0.08 });
+    m.noiseHit(d, t, dur, "bandpass", peakF * 0.45, 4.5, g * Q, { to: peakF, shape: 0.55, verb: 0.08 });
     // Air: wide band.
-    m.noiseHit(d, t, dur * 1.1, "bandpass", peakF * 0.3, 0.8, g * 0.6, { to: peakF * 0.7, shape: 0.5 });
+    m.noiseHit(d, t, dur * 1.1, "bandpass", peakF * 0.3, 0.8, g * (rec ? 0.85 : 0.6), { to: peakF * 0.7, shape: 0.5 });
     // Cloth / sleeve flutter.
-    m.noiseHit(d, t, dur * 0.8, "lowpass", 700, 0.7, g * 0.35, { shape: 0.3 });
+    m.noiseHit(d, t, dur * 0.8, "lowpass", 700, 0.7, g * 0.35 * Q, { shape: 0.3 });
     if (boss) {
-      m.noiseHit(d, t, dur * 1.2, "lowpass", 260, 0.7, g * (heavy ? 0.9 : 0.5), { shape: 0.5, pink: true });
+      m.noiseHit(d, t, dur * 1.2, "lowpass", 260, 0.7, g * (heavy ? 0.9 : 0.5) * Q, { shape: 0.5, pink: true });
       if (heavy && Math.random() < 0.7) this.voice.bossKiai(t - 0.04, Math.random() < 0.4);
     } else if (Math.random() < (heavy ? 0.4 : 0.15)) {
       this.voice.playerAttack(t, heavy);
@@ -550,16 +539,15 @@ export class GameAudio {
     this.step(m.em.p.in, t, v * 1.4, false);
   }
 
-  private step(d: AudioNode, t: number, v: number, heavy: boolean): void {
+  private step(d: AudioNode, t: number, v: number, heavy: boolean, group: "snow" | "land" = "snow"): void {
     const m = this.mix;
     const p = rand(0.9, 1.1);
-    if (this.samples.play(d, t, "snow", v * 0.8, heavy ? 0.8 : 1)) {
-      if (heavy) m.osc(d, t, 110 * p, 45, 0.12, v * 0.5);
-      return;
-    }
-    m.noiseHit(d, t, 0.025, "bandpass", (heavy ? 1500 : 2300) * p, 2.2, v * 0.22);
-    m.osc(d, t, (heavy ? 110 : 170) * p, heavy ? 45 : 80, heavy ? 0.12 : 0.06, v * (heavy ? 0.5 : 0.3));
-    m.grains(d, t + 0.005, heavy ? 6 : 4, 0.05, 3600, v * 0.05, 1.5);
+    const rec = this.samples.play(d, t, group, v * 0.85, heavy ? 0.8 : 1);
+    const Q = rec ? 0.32 : 1;
+    m.noiseHit(d, t, 0.025, "bandpass", (heavy ? 1500 : 2300) * p, 2.2, v * 0.22 * Q);
+    m.osc(d, t, (heavy ? 110 : 170) * p, heavy ? 45 : 80, heavy ? 0.12 : 0.06, v * (heavy ? 0.5 : 0.3) * Q);
+    m.grains(d, t + 0.005, heavy ? 6 : 4, 0.05, 3600, v * 0.05 * Q, 1.5);
+    if (rec && heavy) m.osc(d, t, 110 * p, 45, 0.12, v * 0.3);
   }
 
   /**
@@ -588,8 +576,31 @@ export class GameAudio {
     const m = this.mix;
     const t = m.now + delay;
     const d = m.em.p.in;
-    this.step(d, t, rand(0.4, 0.55), false);
+    this.step(d, t, rand(0.4, 0.55), false, "land");
     m.noiseHit(d, t + 0.02, rand(0.14, 0.2), "bandpass", rand(2000, 2800), 0.8, 0.035);
+  }
+
+  /** Blade drawn (fight start): steel sliding free of the scabbard, a thin scrape over the recording. */
+  draw(): void {
+    if (!this.ctx) return;
+    const m = this.mix;
+    const t = m.now;
+    const d = m.em.p.in;
+    this.samples.play(d, t, "draw", 0.65);
+    m.noiseHit(d, t, 0.16, "bandpass", 4200, 2.2, 0.24, { to: 6400, shape: 0.25, verb: 0.2 });
+    m.osc(d, t + 0.04, 1300, 1900, 0.05, 0.08, { type: "triangle", verb: 0.25 });
+  }
+
+  /** Blade sheathed (victory): the guard clicks home against the saya. */
+  sheathe(): void {
+    if (!this.ctx) return;
+    const m = this.mix;
+    const t = m.now;
+    const d = m.em.p.in;
+    this.samples.play(d, t, "sheathe", 0.65);
+    m.noiseHit(d, t, 0.1, "bandpass", 1800, 3, 0.22, { to: 1200 });
+    m.osc(d, t + 0.02, 420, 300, 0.05, 0.14);
+    m.noiseHit(d, t + 0.06, 0.02, "bandpass", 900, 4, 0.12);
   }
 
   /**
@@ -609,6 +620,26 @@ export class GameAudio {
     m.osc(m.em.c.in, t, f * 1.006, f * 0.8, 0.9, 0.04, { attack: 0.25, glide: 0.9 });
     m.noiseHit(m.em.c.in, t, 0.5, "lowpass", 500, 0.7, 0.05, { shape: 0.7, pink: true });
     m.duck(0.7, 0.2, 0.6);
+  }
+
+  /**
+   * Perfect dodge: the blade passes through air and time slips — an airy bright cut, a glassy
+   * two-partial ping, a low swell and a short duck of the music.
+   */
+  perfectDodge(): void {
+    if (!this.ctx) return;
+    const m = this.mix;
+    const t = m.now;
+    const c = m.em.c.in;
+    const p = m.em.p.in;
+    this.samples.play(p, t, "draw", 0.32, 1.15);
+    m.noiseHit(p, t, 0.09, "bandpass", 2600, 1.2, 0.28, { to: 4200, shape: 0.6 });
+    m.noiseHit(c, t, 0.35, "lowpass", 700, 0.7, 0.08, { shape: 0.8, pink: true });
+    const f = rand(740, 820);
+    m.osc(c, t, f, f, 0.5, 0.05, { attack: 0.04, verb: 0.5 });
+    m.osc(c, t, f * 1.5, f * 1.5, 0.4, 0.028, { attack: 0.05, verb: 0.5 });
+    m.osc(c, t, 96, 70, 0.6, 0.09, { attack: 0.06, glide: 0.6, verb: 0.25 });
+    m.duck(0.62, 0.15, 0.55);
   }
 
   /** Hit landed on the general: a crisp, meaty cut accent (layer it on `hitFlesh` for the big ones). */
@@ -652,8 +683,8 @@ export class GameAudio {
     const m = this.mix;
     const t = m.now;
     const d = m.em.p.in;
-    m.osc(d, t, 120, 45, 0.14, 0.5);
-    this.step(d, t, 0.8, false);
+    m.osc(d, t, 120, 45, 0.14, 0.3);
+    this.step(d, t, 0.8, false, "land");
     m.noiseHit(d, t + 0.01, 0.2, "bandpass", 2400, 0.7, 0.05); // snow puff
   }
 
@@ -865,6 +896,26 @@ export class GameAudio {
     m.duck(0.5, 1.4, 1);
   }
 
+  /** The resurrection burst: she takes her feet — a rising swell, warm partials, a drum and a pluck. */
+  reviveBurst(): void {
+    if (!this.ctx) return;
+    const m = this.mix;
+    const t = m.now;
+    const d = m.em.p.in;
+    m.noiseHit(d, t, 0.55, "bandpass", 260, 0.8, 0.22, { to: 3800, shape: 0.85, verb: 0.4 });
+    for (const [f, g] of [
+      [392, 0.035],
+      [587.3, 0.022],
+      [784, 0.014],
+    ] as const) {
+      m.osc(d, t, f, f * 1.01, 0.9, g, { attack: 0.06, verb: 0.6 });
+    }
+    m.osc(d, t, 84, 46, 0.7, 0.5, { glide: 0.6, verb: 0.3 });
+    this.drum(true);
+    this.pluck(t + 0.08, 0.7);
+    m.duck(0.45, 0.25, 0.9);
+  }
+
   /** Mikiri: her foot stamps his blade into the tiles — a heavy wood / metal crunch over a bass hit. */
   mikiri(): void {
     if (!this.ctx) return;
@@ -939,10 +990,12 @@ export class GameAudio {
     const m = this.mix;
     const t = m.now;
     const d = m.em.p.in;
-    m.grains(d, t, 8, 0.06, 1400, 0.35, 0.9);
-    m.noiseHit(d, t, 0.3, "bandpass", 380, 0.8, 0.45, { to: 120 });
-    m.osc(d, t, 520, 360, 0.4, 0.05, { type: "triangle", verb: 0.3 });
-    m.osc(d, t, 120, 40, 0.5, 0.8, { glide: 0.2 });
+    const rec = this.samples.play(d, t, "guardBreak", 0.9);
+    const Q = rec ? 0.35 : 1;
+    m.grains(d, t, 8, 0.06, 1400, 0.35 * Q, 0.9);
+    m.noiseHit(d, t, 0.3, "bandpass", 380, 0.8, 0.45 * Q, { to: 120 });
+    m.osc(d, t, 520, 360, 0.4, 0.05 * Q, { type: "triangle", verb: 0.3 });
+    m.osc(d, t, 120, 40, 0.5, 0.8 * Q, { glide: 0.2 });
     this.step(d, t + 0.2, 0.6, false);
     this.step(d, t + 0.42, 0.5, false);
     this.voice.playerHurt(t + 0.04, true);
@@ -955,12 +1008,14 @@ export class GameAudio {
     const m = this.mix;
     const t = m.now;
     const d = m.em.c.in;
-    this.samples.play(d, t, "slice", 0.8, 0.75);
-    this.samples.play(d, t, "punch", 0.8, 0.7);
-    m.osc(d, t, 80, 48, 1.0, 0.95, { glide: 0.8, verb: 0.2 });
-    m.osc(d, t, 160, 96, 0.5, 0.3, { glide: 0.4 });
-    m.noiseHit(d, t, 0.3, "lowpass", 400, 0.6, 0.55, { to: 80 });
-    m.noiseHit(d, t, 0.07, "bandpass", 2600, 0.8, 0.35, { to: 1200 });
+    const rec = this.samples.play(d, t, "deathblow", 0.85);
+    this.samples.play(d, t, "slice", 0.7, 0.75);
+    this.samples.play(d, t, "punch", 0.7, 0.7);
+    const Q = rec ? 0.35 : 1;
+    m.osc(d, t, 80, 48, 1.0, 0.95 * Q, { glide: 0.8, verb: 0.2 });
+    m.osc(d, t, 160, 96, 0.5, 0.3 * Q, { glide: 0.4 });
+    m.noiseHit(d, t, 0.3, "lowpass", 400, 0.6, 0.55 * Q, { to: 80 });
+    m.noiseHit(d, t, 0.07, "bandpass", 2600, 0.8, 0.35 * Q, { to: 1200 });
     this.inkSpray(t + 0.02, 0.8);
     this.voice.bossGrunt(t + 0.05);
     m.duck(0.3, 0.4, 1.2);
@@ -1056,8 +1111,14 @@ export class GameAudio {
   /** Drums on / off: the scene state drives the score; this only mutes the drums between fights. */
   setTaiko(on: boolean): void {
     if (!this.ctx) return;
+    if (this.inScene) return;
     if (!on && this.sceneName === "fight") return;
     if (on && this.sceneName !== "fight") this.music.setScene("fight");
+  }
+
+  /** Per-boss drum pattern for story fights ("" = the general's kit). */
+  setBoss(id: string): void {
+    if (this.ctx) this.music.boss = id;
   }
 
   // ------------------------------------------------------------------ offline renders (tools)

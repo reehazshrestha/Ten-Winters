@@ -53,6 +53,7 @@ import { KICK_REACH, PLAYER_MAX, Player, vitalityRegen } from "./Player";
 /** Glow colours (ART_DIRECTION.md palette): curse violet, healing jade, blood rage. */
 const GLOW_CURSE = new THREE.Color(0.62, 0.3, 1.0);
 const GLOW_HEAL = new THREE.Color(0.32, 0.85, 0.6);
+const GLOW_REVIVE = new THREE.Color(1.0, 0.42, 0.26);
 const GLOW_RAGE = new THREE.Color(1.0, 0.14, 0.05);
 
 export const HITSTOP_DEFLECT = 0.07;
@@ -93,6 +94,8 @@ export interface DuelStats {
   dodged: number;
   /** Dodges whose i-frames carried her through a live blade (near-miss slow-mo). */
   nearMisses: number;
+  /** Those of them that ended in the full perfect-dodge flourish. */
+  perfectDodges: number;
   playerHits: number;
   bossBlocks: number;
   /** The general turned the player's cut aside. */
@@ -155,6 +158,9 @@ export class Game {
   private slowT = 1;
   private slowDur = 1;
   private slowScale = 1;
+  /** Resurrection cutscene: camera, bars and the rising slow-mo hold while she gets up. */
+  private reviveCam = false;
+  private reviveReal = 0;
   timeScale = 1;
   locked = true;
   private readonly wind = new THREE.Vector3();
@@ -185,6 +191,7 @@ export class Game {
   /** Fade levels of the steady glows (0..1): her curse and heal, his phase-2 rage. */
   private curseK = 0;
   private healK = 0;
+  private reviveK = 0;
   private rageK = 0;
   /** Boss attack serial whose sweep the player already cleared / whose throw already landed. */
   private sweepSeen = -1;
@@ -293,6 +300,7 @@ export class Game {
       hitsTaken: 0,
       dodged: 0,
       nearMisses: 0,
+      perfectDodges: 0,
       playerHits: 0,
       bossBlocks: 0,
       bossDeflects: 0,
@@ -430,7 +438,10 @@ export class Game {
     this.finInk2 = false;
     this.finPlunged = false;
     this.deflectChain = 0;
-    this.curseK = this.healK = this.rageK = 0;
+    this.curseK = this.healK = this.reviveK = this.rageK = 0;
+    this.reviveCam = false;
+    this.reviveReal = 0;
+    this.nearMissSeen = -1;
     this.playerBody.setVisible(true);
     this.bossBody.setVisible(true);
     this.playerBody.setGlow(null);
@@ -672,6 +683,8 @@ export class Game {
     this.cam.pitch = 0.12;
     this.boss.passive = false;
     if (!this.profile?.allowed || this.profile.allowed.includes("leap")) this.boss.startAttack("leap", 0.12);
+    this.audio.setBoss(this.profile?.id ?? "");
+    this.audio.draw();
     this.audio.setTaiko(true);
   }
 
@@ -693,6 +706,8 @@ export class Game {
     this.boss.passive = false;
     this.locked = true;
     this.cam.setMode("lock");
+    this.audio.setBoss("");
+    this.audio.draw();
     this.audio.setTaiko(true);
   }
 
@@ -706,6 +721,13 @@ export class Game {
     if (this.slowT < this.slowDur) {
       this.slowT += dt;
       ts = lerp(this.slowScale, 1, smooth(clamp(this.slowT / this.slowDur, 0, 1)));
+    }
+    // Resurrection: time crawls while she pushes up, then eases back to full speed.
+    if (this.reviveCam) {
+      if (this.player.state === "revive") {
+        this.reviveReal += dt;
+        ts = Math.min(ts, lerp(0.55, 1, smooth(clamp(this.reviveReal / 1.1, 0, 1))));
+      } else this.endReviveCam();
     }
     if (this.state === "finisher" || this.state === "deathblow") ts = this.finisherScale(this.player.stateT);
     if (this.hitstop > 0) {
@@ -774,6 +796,16 @@ export class Game {
     if (this.state === "fight" && !this.cutsceneOn) this.contacts();
     this.fx.updateGame(g);
     this.drainEvents();
+  }
+
+  /** Leave the resurrection cutscene: give the camera and the letterbox back to the fight. */
+  private endReviveCam(): void {
+    if (!this.reviveCam) return;
+    this.reviveCam = false;
+    this.reviveReal = 0;
+    this.barsTarget = 0;
+    if (this.slowT < this.slowDur) this.slowT = this.slowDur = 1;
+    if (this.state === "fight") this.cam.setMode(this.locked ? "lock" : "free");
   }
 
   private fight(g: number): void {
@@ -957,7 +989,14 @@ export class Game {
     const b = this.boss;
     // The hand closes around the contact: a dodge whose i-frames cover it gets clean away.
     if (b.stateT < h.contact - 0.08 || b.stateT > h.contact + 0.05 || !this.inFront(2.1, 0.8)) return;
-    if (p.invulnerable || p.pos.y > 0.5 || p.state === "dead") return;
+    if (p.invulnerable || p.pos.y > 0.5 || p.state === "dead") {
+      // A step-dodge through the grab is a perfect read too (count it once per grab).
+      if (p.state === "dodge" && p.invulnerable && this.nearMissSeen !== b.serial) {
+        this.stats.dodged++;
+        this.nearMiss(true);
+      }
+      return;
+    }
     b.hitDone[hi] = true;
     this.grabSeen = b.serial;
     this.stats.grabbed++;
@@ -992,15 +1031,36 @@ export class Game {
   private postureHot = false;
 
   /**
-   * A dodge's i-frames carried her through a live blade (the blade touched her): a beat of slow-mo
-   * (0.15 s at 0.35×, a little longer for a perilous move), a faint cool flash, the whiff cue. Once per
-   * attack, never on top of another slow-mo.
+   * A dodge's i-frames carried her through a live blade: a beat of slow-mo, a cool flash, the whiff
+   * cue. Stepping through it (rather than jumping or another invulnerability) is a perfect dodge:
+   * deeper slow-mo, a blue-white flash and shockwave, and a blade-flick flourish when the step ends.
+   * Once per attack, never stacking slow-mo on another slow-mo.
    */
   private nearMiss(perilous: boolean): void {
     const b = this.boss;
+    const p = this.player;
     if (this.nearMissSeen === b.serial) return;
     this.nearMissSeen = b.serial;
     this.stats.nearMisses++;
+    const perfect = p.state === "dodge" && p.invulnerable;
+    if (perfect) {
+      this.stats.perfectDodges++;
+      p.perfectDodge();
+      if (this.slowT >= this.slowDur) {
+        this.slowT = 0;
+        this.slowDur = perilous ? 0.36 : 0.3;
+        this.slowScale = 0.3;
+      }
+      this.contact.copy(p.ch.rig.chestW);
+      this.post.hitFlash(0.14, 0xcfe6ff);
+      this.post.shock(_a.copy(this.contact), 0.26, 0.028, 0.34);
+      this.post.kickAberration(0.85);
+      this.cam.punch(1.05);
+      this.cam.shake(0.22);
+      this.fx.perfectDodge(this.contact);
+      this.audio.perfectDodge();
+      return;
+    }
     if (this.slowT >= this.slowDur) {
       this.slowT = 0;
       this.slowDur = perilous ? 0.18 : 0.13;
@@ -1420,10 +1480,13 @@ export class Game {
     this.hud.hideEnd();
     this.hud.showFight(true);
     this.desatTarget = 0;
-    this.cam.setMode(this.locked ? "lock" : "free");
+    this.barsTarget = 0.55;
+    this.reviveCam = true;
+    this.reviveReal = 0;
+    this.slowT = this.slowDur = 1;
+    this.cam.setMode("revive");
     this.audio.revive();
     this.audio.setTaiko(true);
-    this.fx.inkBurst(p.pos.clone().setY(0.6), new THREE.Vector3(0, 1, 0));
     this.boss.cooldown = Math.max(this.boss.cooldown, 1.6);
   }
 
@@ -1625,6 +1688,7 @@ export class Game {
       p.enter("victory");
       p.setClip("victory", 0.4);
       b.enter("dead");
+      this.audio.sheathe();
       this.audio.setDuck(0.7);
     }
   }
@@ -1701,6 +1765,8 @@ export class Game {
     this.curseK += (cWant - this.curseK) * Math.min(1, g * (cWant > this.curseK ? 14 : 5));
     const hWant = p.state === "heal" && fighting ? 1 : 0;
     this.healK += (hWant - this.healK) * Math.min(1, g * (hWant > this.healK ? 6 : 2.5));
+    const vWant = p.state === "revive" && fighting ? 1 : 0;
+    this.reviveK += (vWant - this.reviveK) * Math.min(1, g * (vWant > this.reviveK ? 7 : 3));
     if (this.curseK > 0.01) {
       this.fx.curseBlade(p.ch.rig.hiltW, p.ch.rig.tipW, g, this.curseK);
       this.playerBody.setGlow(GLOW_CURSE, 0.42 * this.curseK, 0.14 * this.curseK);
@@ -1709,7 +1775,11 @@ export class Game {
       this.fx.healMotes(p.ch.rig.hipsW, p.ch.rig.headW, g, this.healK);
       if (this.curseK <= 0.01) this.playerBody.setGlow(GLOW_HEAL, 0.26 * this.healK, 0.05 * this.healK);
     }
-    if (this.curseK <= 0.01 && this.healK <= 0.01) {
+    if (this.reviveK > 0.01) {
+      this.fx.reviveMotes(p.ch.rig.hipsW, p.ch.rig.headW, g, this.reviveK);
+      if (this.curseK <= 0.01 && this.healK <= 0.01) this.playerBody.setGlow(GLOW_REVIVE, 0.34 * this.reviveK, 0.06 * this.reviveK);
+    }
+    if (this.curseK <= 0.01 && this.healK <= 0.01 && this.reviveK <= 0.01) {
       this.playerBody.setGlow(null);
       this.fx.herLight.intensity = 0;
       this.fx.curseTipOk = false;
@@ -1748,7 +1818,20 @@ export class Game {
         au.drink();
         au.gourdTick();
       } else if (e === "sip") au.sip();
-      else if (e === "gourdEmpty") au.gourdEmpty();
+      else if (e === "reviveBurst") {
+        const r = this.player.ch.rig;
+        this.fx.reviveBurst(r.chestW);
+        this.post.hitFlash(0.16, 0xffd2b0);
+        this.post.shock(_a.copy(r.chestW), 0.26, 0.026, 0.36);
+        this.post.kickAberration(0.85);
+        this.cam.punch(1.0);
+        this.cam.shake(0.3);
+        this.audio.reviveBurst();
+        this.audio.sayLine("b_ren_revive", () => {});
+        this.slowT = 0;
+        this.slowDur = 0.36;
+        this.slowScale = 0.3;
+      } else if (e === "gourdEmpty") au.gourdEmpty();
       else if (e === "curseCast") {
         this.stats.abilities.curse++;
         au.curseIgnite();

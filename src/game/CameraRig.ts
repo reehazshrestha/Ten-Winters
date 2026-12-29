@@ -9,7 +9,7 @@ import { clamp, damp, lerp, smooth } from "../core/math";
 import { ARENA_HALF, RIDGE_Z } from "../world/Arena";
 import type { ShotCamera } from "../story/shots";
 
-export type CamMode = "title" | "intro" | "lock" | "free" | "finisher" | "death" | "victory" | "shot";
+export type CamMode = "title" | "intro" | "lock" | "free" | "finisher" | "revive" | "death" | "victory" | "shot";
 
 /** Where the keep stands on the horizon (the title shot looks at it). */
 const KEEP_X = -3.5;
@@ -237,6 +237,20 @@ export class CameraRig {
       L.y -= 0.08;
       rate = this.modeT < 0.05 ? 1000 : this.modeT < 0.3 ? 30 : 6;
       lookRate = this.modeT < 0.05 ? 1000 : 8;
+    } else if (this.mode === "revive") {
+      // Resurrection: a low, side-on push-in on the shinobi as she pushes up, the keep behind her.
+      const ax = _v.subVectors(boss, player).setY(0);
+      if (ax.lengthSq() < 1e-4) ax.set(0, 0, 1);
+      ax.normalize();
+      const side = _w.set(-ax.z, 0, ax.x);
+      if (side.z < 0) side.negate();
+      const u = smooth(clamp(this.modeT / 2.4, 0, 1));
+      P.copy(player).addScaledVector(side, lerp(2.3, 1.45, u)).addScaledVector(ax, lerp(0.9, 0.35, u));
+      P.y = lerp(0.5, 0.95, u);
+      L.copy(playerChest);
+      L.y = lerp(0.78, 1.15, u);
+      rate = this.modeT < 0.05 ? 1000 : 3.4;
+      lookRate = this.modeT < 0.05 ? 1000 : 4.2;
     } else if (this.mode === "victory") {
       // Wide, low two-shot that slowly drifts round, framed against the keep and the sun.
       const mid = _w.lerpVectors(player, boss, 0.45);

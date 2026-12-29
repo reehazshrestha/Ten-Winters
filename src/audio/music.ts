@@ -11,9 +11,15 @@
  *                 the second half of each 16-bar cycle.
  *   phase 2     — a bigger layer: low brass doubles the theme an octave down, brass stabs on the
  *                 bar, the ostinato goes to 16ths, the heavy o-daiko pattern every bar.
+ *   cutscene    — the quiet variation: no drums; the theme an octave down on the koto with a
+ *                 soft flute echo and a dark pad (story scenes, before/after fights).
+ *   deathblow   — the whole score is hushed to silence before each deathblow lands.
  *   finisher    — the drums cut; one held low chord.
  *   victory     — drum roll into one hit, then a quiet coda: the theme's last bar on the koto and
  *                 one long flute note over the D chord, fading to the wind.
+ *
+ * Story fights also swap the drum kit per boss ("jinpachi" steady and heavy, "kagemaru" sparse
+ * offbeat rim and shime, "masatora" driving 16ths under a big o-daiko).
  */
 import type { Mix } from "./mix";
 import { KOTO, makeString } from "./synth";
@@ -30,6 +36,35 @@ const ODAIKO2 = [1, 0, 0, 0.5, 0, 0, 0.7, 0, 0.9, 0, 0, 0.45, 0, 0, 0.75, 0.5];
 const NAGADO = [0, 0, 0.6, 0, 0.8, 0, 0, 0.5, 0, 0, 0.6, 0, 0.8, 0, 0, 0];
 const SHIME = [0.7, 0, 0.35, 0, 0.6, 0, 0.35, 0.3, 0.7, 0, 0.35, 0, 0.6, 0.3, 0.45, 0.35];
 const KA = [0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0, 0, 0, 0.5, 0, 0.35, 0];
+
+// Story boss kits: each boss keeps its own o-daiko, nagado, shime and rim pattern.
+// Jinpachi: steady, heavy gatehouse tempo.
+const ODAIKO_JIN = [1, 0, 0, 0, 0, 0, 0, 0, 0.85, 0, 0, 0, 0, 0, 0.45, 0];
+const NAGADO_JIN = [0, 0, 0.55, 0, 0.75, 0, 0, 0.4, 0, 0, 0.55, 0, 0.75, 0, 0, 0];
+const SHIME_JIN = [0.7, 0, 0, 0, 0.45, 0, 0, 0, 0.7, 0, 0, 0, 0.45, 0, 0.3, 0];
+const KA_JIN = [0, 0, 0, 0, 0, 0, 0, 0.45, 0, 0, 0, 0, 0, 0, 0, 0.35];
+// Kagemaru: sparse offbeats, lots of dry rim, a quick masked pulse.
+const ODAIKO_KAG = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.8, 0, 0, 0, 0, 0];
+const NAGADO_KAG = [0, 0, 0, 0.6, 0, 0, 0.7, 0, 0, 0, 0, 0.6, 0, 0.7, 0, 0];
+const SHIME_KAG = [0.55, 0, 0, 0.35, 0, 0.5, 0, 0, 0.55, 0, 0, 0.35, 0, 0.5, 0, 0.4];
+const KA_KAG = [0, 0, 0.6, 0, 0, 0, 0, 0.55, 0, 0, 0.6, 0, 0, 0, 0.55, 0.45];
+// Masatora: dense driving 16ths under a big o-daiko.
+const ODAIKO_MAS = [1, 0, 0, 0.55, 0, 0, 0.7, 0, 0.95, 0, 0, 0.55, 0, 0, 0.8, 0.65];
+const NAGADO_MAS = [0, 0.55, 0, 0.45, 0, 0.55, 0, 0.45, 0, 0.55, 0, 0.45, 0, 0.55, 0, 0.45];
+const SHIME_MAS = [0.7, 0.35, 0.5, 0.35, 0.65, 0.35, 0.5, 0.35, 0.7, 0.35, 0.5, 0.35, 0.65, 0.35, 0.5, 0.4];
+const KA_MAS = [0, 0, 0.45, 0, 0, 0, 0.45, 0, 0, 0, 0.45, 0, 0, 0, 0.45, 0.35];
+
+interface BossKit {
+  od: number[];
+  nag: number[];
+  sh: number[];
+  ka: number[];
+}
+const BOSS_KITS: Record<string, BossKit> = {
+  jinpachi: { od: ODAIKO_JIN, nag: NAGADO_JIN, sh: SHIME_JIN, ka: KA_JIN },
+  kagemaru: { od: ODAIKO_KAG, nag: NAGADO_KAG, sh: SHIME_KAG, ka: KA_KAG },
+  masatora: { od: ODAIKO_MAS, nag: NAGADO_MAS, sh: SHIME_MAS, ka: KA_MAS },
+};
 
 /** The theme: per bar, [scale degree (0 = D4) or null for a rest, length in 16ths]; each bar = 16. */
 const THEME: [number | null, number][][] = [
@@ -60,7 +95,7 @@ const CHORDS: { root: number; iv: number[] }[] = [
   { root: -5, iv: [0, 5, 12] }, // A  (A D A): pulls home
 ];
 
-export type Scene = "title" | "fight" | "dying" | "defeat" | "deathblow" | "finisher" | "victory" | string;
+export type Scene = "title" | "cutscene" | "fight" | "dying" | "defeat" | "deathblow" | "finisher" | "victory" | string;
 
 export class Music {
   private out: GainNode;
@@ -77,6 +112,8 @@ export class Music {
   tempo = 76;
   intensity = 0;
   phase = 1;
+  /** Story boss drum kit id ("jinpachi" / "kagemaru" / "masatora"; "" = standard kit). */
+  boss = "";
 
   constructor(private readonly mix: Mix) {
     const ctx = mix.ctx;
@@ -120,6 +157,7 @@ export class Music {
   /** Beats per minute the score actually plays at: the fight's tempo, compressed so the theme stays a melody. */
   private get bpm(): number {
     if (this.scene === "title") return 58;
+    if (this.scene === "cutscene") return 54;
     return 70 + Math.max(0, this.tempo - 76) * 0.55;
   }
 
@@ -139,19 +177,20 @@ export class Music {
     const t = this.mix.now;
     const fight = s === "fight";
     const title = s === "title";
-    // Stings play with the fight over: nothing to sit under, so they come up.
-    this.out.gain.setTargetAtTime(s === "victory" || s === "defeat" || s === "dying" ? 2 : 1, t, 0.05);
-    // On the title the drums are only a soft heartbeat (see stepAt).
+    const cut = s === "cutscene";
+    const hush = s === "deathblow" || s === "finisher";
+    // A deathblow hushes the whole score before the blade lands; stings and victory come up.
+    this.out.gain.setTargetAtTime(hush ? 0 : s === "victory" || s === "defeat" || s === "dying" ? 2 : 1, t, hush ? 0.035 : 0.05);
+    // On the title the drums are only a soft heartbeat; cutscenes play without drums.
     this.drums.gain.setTargetAtTime(fight || title ? 1 : 0, t, fight ? 0.3 : 0.12);
     this.strings.gain.setTargetAtTime(fight || title ? 1 : 0.6, t, 0.8);
     if (!fight) this.brass.gain.setTargetAtTime(0, t, 0.15);
-    const drone = title ? 0.045 : s === "defeat" ? 0.08 : fight ? 0.03 : s === "finisher" || s === "deathblow" ? 0.06 : 0.02;
+    const drone = title ? 0.045 : s === "defeat" ? 0.08 : fight ? 0.03 : cut ? 0.03 : hush ? 0.06 : 0.02;
     this.drone.gain.setTargetAtTime(drone, t, 1.2);
-    if ((fight && prev !== "fight") || title) {
-      this.next = t + (title ? 1.2 : 0.12);
+    if ((fight && prev !== "fight") || title || cut) {
+      this.next = t + (title ? 1.2 : cut ? 0.8 : 0.12);
       this.step = 0;
     }
-    if (s === "finisher" && prev !== "finisher") this.pad(t + 0.05, CHORDS[0], 7, 0.05, 380);
     if (s === "victory") this.victory(t + 0.35);
     if (s === "defeat") this.defeat(t + 0.2);
   }
@@ -159,7 +198,7 @@ export class Music {
   update(): void {
     const t = this.mix.now;
     const ahead = t + 0.16;
-    if (this.scene !== "fight" && this.scene !== "title") return;
+    if (this.scene !== "fight" && this.scene !== "title" && this.scene !== "cutscene") return;
     if (this.next < t - 0.3) this.next = t + 0.02; // resumed after a stall: don't burst-schedule
     while (this.next < ahead) {
       this.stepAt(this.next, this.step);
@@ -178,11 +217,25 @@ export class Music {
     const sec = 60 / this.bpm / 4;
     const chord = CHORDS[b8 >> 1];
     const title = this.scene === "title";
-    const p2 = this.phase === 2 && !title;
-    const L = title ? 0 : this.intensity;
+    const cut = this.scene === "cutscene";
+    const p2 = this.phase === 2 && !title && !cut;
+    const L = title || cut ? 0 : this.intensity;
 
-    // Harmony: a pad per chord (two bars), darker and lower on the title.
-    if (s === 0 && b8 % 2 === 0) this.pad(t, chord, sec * 32 + 0.3, title ? 0.032 : p2 ? 0.04 : 0.026, title ? 520 : p2 ? 1100 : 760);
+    // Harmony: a pad per chord (two bars), darker and lower on the title and cutscenes.
+    if (s === 0 && b8 % 2 === 0) this.pad(t, chord, sec * 32 + 0.3, title ? 0.032 : cut ? 0.026 : p2 ? 0.04 : 0.026, title ? 520 : cut ? 420 : p2 ? 1100 : 760);
+
+    if (cut) {
+      // Quiet theme variation: no drums; the theme an octave down on the koto, a soft flute echo
+      // on the long notes, and the low koto pulse once a bar.
+      const ev = THEME_AT.get(b8 * 16 + s);
+      if (ev) {
+        const dur = ev[1] * sec;
+        this.kotoNote(t, ev[0] - 5, 0.32);
+        if (ev[1] >= 8) this.shakuhachi(t + sec, note(ev[0]), dur * 0.8, 0.07);
+      }
+      if (s === 8) this.kotoHz(t, semi(D3, chord.root) / 2, 0.26);
+      return;
+    }
 
     if (title) {
       // Heartbeat: lub-dub every other bar, far off.
@@ -241,13 +294,21 @@ export class Music {
     const hum = () => t + (Math.random() - 0.5) * 0.008;
     // Denser drums play a little softer each, so the ensemble thickens without swamping the steel.
     const k = 1 - 0.25 * L;
-    const od = L > 0.62 || p2 ? ODAIKO2 : ODAIKO;
+    const boss = this.boss ? BOSS_KITS[this.boss] : null;
+    const od = boss ? boss.od : L > 0.62 || p2 ? ODAIKO2 : ODAIKO;
     if (od[s]) this.odaiko(hum(), od[s] * (0.75 + L * 0.3) * k);
+    // Story bosses bring their own kit in from the first bar, swelling with intensity.
     const nag = p2 ? Math.max(0.6, L) : L;
-    if (nag > 0.5 && NAGADO[s]) this.nagado(hum(), NAGADO[s] * Math.min(1, (nag - 0.5) * 3) * k);
+    const nagOn = boss ? true : nag > 0.5;
+    const nagPat = boss ? boss.nag : NAGADO;
+    if (nagOn && nagPat[s]) this.nagado(hum(), nagPat[s] * (boss ? 0.5 + 0.5 * L : Math.min(1, (nag - 0.5) * 3)) * k);
     const sh = p2 ? Math.max(0.8, L) : L;
-    if (sh > 0.68 && SHIME[s]) this.shime(hum(), SHIME[s] * Math.min(1, (sh - 0.68) * 3.5) * k);
-    if (L > 0.45 && KA[s]) this.ka(hum(), KA[s]);
+    const shOn = boss ? true : sh > 0.68;
+    const shPat = boss ? boss.sh : SHIME;
+    if (shOn && shPat[s]) this.shime(hum(), shPat[s] * (boss ? 0.35 + 0.6 * sh : Math.min(1, (sh - 0.68) * 3.5)) * k);
+    const kaOn = boss ? true : L > 0.45;
+    const kaPat = boss ? boss.ka : KA;
+    if (kaOn && kaPat[s]) this.ka(hum(), kaPat[s] * (boss ? 0.6 + 0.4 * L : 1));
     // Every 4th bar ends with a fill once the fight heats up; every 8th, a big one into the theme.
     if (L > 0.72 && bar % 4 === 3 && s >= 12) this.shime(hum() + 60 / this.bpm / 8, 0.4);
     if ((L > 0.5 || p2) && bar % 8 === 7 && s === 12) this.odaiko(hum(), 0.7 * k);

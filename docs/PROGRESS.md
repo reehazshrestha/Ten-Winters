@@ -67,3 +67,34 @@ One entry per plan step in `docs/05-PLAN.md`. Agent name is the model that did t
   - Browser check against preview (port 5410): Story Mode started C00 and fetched `/audio/voice/c00_01.ogg`, decoded and playing on the voice bus (line duration 7.86 s, scene duck 0.4 ≈ −8 dB), subtitle shown; holding Enter skipped to the fight and stopped the line; setting Effects to 0.5 scaled the voice bus from 0.5 to 0.25; zero console/page errors.
   - `tools/combat.mjs`: `ALL PASS (19)`. `tools/mech.mjs`: `ALL PASS`.
 - **Not run:** human listening pass over all 44 lines for pronunciation/emotion (Kokoro has no emotion control, so shouted lines are expected flat; Chatterbox comparison not done); real phone/touch; the `b_*` bark files are generated but not yet triggered by in-game events; SFX layering and music changes are Step 6.
+
+## Additional request: resurrection cutscene and perfect-dodge animation
+- **Agent:** DeepSeek 4.1 Flash 12-14
+- **Done:**
+  - Resurrection: two-stage `revive` state in `src/game/Player.ts` (`get_up` fit 1.35 s, then `reviveBurst`/`power_up` fit 1.15 s), camera-limited slow motion and letterbox (`CameraRig` revive mode, `barsTarget` 0.55), `Game.resurrect()` / `endReviveCam()` restoring camera/bars/slow time one tick after leaving revive, a short 0.6 s grace on natural completion, and a taiko/drum cue on the burst. `enter()` clears revive/grace/perfect state so it cannot carry into normal movement. The player still gets 50 HP, 0 resurrections, boss health/markers preserved, and a second death goes to defeat as before.
+  - Perfect dodge: `Player` `perfect` state with a 0.45 s `draw` clip (procedural fallback in `Shinobi.ts`), armed by `Player.perfectDodge()`. `Game.nearMiss()`/`grabCheck()` detect a near miss during dodge i-frames, trigger a brief slow-mo (0.3 scale for 0.3/0.36 s), FX and the dodge accent; the player can cancel out into actions after 0.06 s.
+  - Supporting clip config in `src/chars/skinnedConfig.ts`, spark/FX additions in `src/fx/Fx.ts`, and updated `dx`, `shinobi` clip fallbacks. Existing deflect, posture, deathblow, difficulty, controls and dodge i-frame mechanics are untouched (all combat/mechanics/fairness checks below pass).
+- **Checked:**
+  - `npm run build` passed.
+  - Scripted browser checks against preview (port 5410): `/tmp/opencode/verify-revive.mjs` (resurrect enters stage 0 → stage 1 → move at 3.23 s, camera bars 0.55, slow 0.55→0.30→1.00, grace 0.6, camera/bars restored after leaving revive) and `/tmp/opencode/verify-features.mjs` (perfect dodge while invulnerable, slow-mo, prompt revival preserving boss HP/markers, second death defeat) passed; screenshots `/tmp/opencode/revive.png` and `/tmp/opencode/perfect.png`.
+  - `DUEL_URL=http://localhost:5410/ node tools/combat.mjs`: `ALL PASS (19)`.
+  - `DUEL_URL=http://localhost:5410/ node tools/mech.mjs`: `ALL PASS`.
+  - `DUEL_URL=http://localhost:5410/ node tools/fairness.mjs`: `ALL PASS` after retuning Jinpachi (`vitality 3.0, tempo 1.1, gap 0.65`) and Kagemaru (`vitality 2.3, tempo 1.12, gap 0.65`) for the second life; full 20-seed sampling showed Jinpachi 3/20 masher wins and Kagemaru 1/20, with learners 3/3 and casual players winning both bosses.
+- **Not run:** a human playing/watching the revive and perfect-dodge animations for feel (verified by deterministic scripts and screenshots only).
+
+## Step 6: SFX layering and music changes
+- **Agent:** DeepSeek 4.1 Flash 12-14
+- **Done:**
+  - CC0 recordings: verified licences on each source page (StarNinjas sword pack, Kenney Impact Sounds via CC0 mirror, artisticdude Swishes, Corsica_S snow/gravel footsteps, Vehicle Fantasy Weapons and Apparel) and built 40 OGG files in `public/assets/sfx/`: `clang_0..4`, `blockThud_0..3`, `whoosh_0..3`, `whooshHeavy_0..2`, `hitFlesh_0..3`, `snow_0..5`, `land_0..5`, `draw_0..1`, `sheathe_0..1`, `deathblow_0..1`, `guardBreak_0..1`. `tools/sfx/make_sfx.py` trims, fades, peak-normalises, converts to mono 44.1 kHz OGG Vorbis and enforces the 3 MB budget; the folder is 479 KB across 62 files (including legacy files), far under 3 MB.
+  - `src/audio/samples.ts`: grouped recorded variants, random pick never repeating the same variant twice running, ±5% `playbackRate` jitter. `Audio.ts`: synthesized sound stays as fallback, and when a recording is loaded the synth layer plays reduced (roughly Q 0.3) under it for clang (+ring/plate), blockThud, whoosh/whooshHeavy, hitFlesh (+slice/plate), footsteps/land/dodgeLand, guardBreak and deathblow; new `draw()` and `sheathe()` methods (with sample + thin synth scrape), called on fight start (`beginIntro`, `startFight`) and victory in `finisher`, plus a subtle `draw` layer in `perfectDodge()`.
+  - Music (`src/audio/music.ts`): added a quiet `cutscene` scene variation (54 bpm, no drums, koto theme an octave down, soft flute echo on long notes, dark pad) used over live fights while `Audio.cutscene(true)`; added per-boss drum kits in `BOSS_KITS` (jinpachi steady/heavy, kagemaru sparse offbeat/rim, masatora dense 16ths with big o-daiko) selected by `BossProfile.id` and `Audio.setBoss()`; `deathblow`/`finisher` hush the whole score to silence before the blade lands, with victory/defeat stings returning after.
+  - `src/story/profiles.ts`: added `id` to each boss profile (jinpachi/kagemaru/masatora), plus the post-revive fairness tuning noted above. `tools/audio-render.mjs`: added draw, sheathe, perfectDodge, musicCutscene, musicDeathblowHush and the three boss-kit renders. `docs/CREDITS.md` and `public/audio/CREDITS.md`: credited every new source, author, URL, licence, source file mapping and processing step.
+- **Checked:**
+  - `npm run build` passed.
+  - `node tools/audio-render.mjs`: `PASS` for all 52 cues including draw, sheathe, perfectDodge, musicCutscene, musicDeathblowHush, bossJinpachi, bossKagemaru and bossMasatora (no clipping, NaN or silence flags).
+  - Browser check against built preview (port 5410): `window.__duel.game` audio start + fight loaded all 50 referenced `/assets/sfx/*.ogg` files across 15 sample groups with zero console/page errors; a story fight sets `audio.music.boss = "jinpachi"`, `cutscene(true)` switches the scene to `cutscene` and back to `fight`; all new cues executed without errors.
+  - `DUEL_URL=http://localhost:5410/ node tools/combat.mjs`: `ALL PASS (19)`.
+  - `DUEL_URL=http://localhost:5410/ node tools/mech.mjs`: `ALL PASS`.
+  - `DUEL_URL=http://localhost:5410/ node tools/fairness.mjs`: `ALL PASS` (all three story bosses, retry and continue checks).
+- **Not run:** live listening/quality review of the mixed recordings and new music variations by ear (headless Linux environment, no speakers); the offline `audio-render` check exercises the synth/music fallback paths because async sample decoding is not awaited before an offline render starts, while actual sample load/decode was verified separately in the browser check; real phone/touch.
+
