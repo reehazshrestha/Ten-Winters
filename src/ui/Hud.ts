@@ -373,11 +373,13 @@ export class Hud {
       u.src = brushStroke(240, 18, "#a8231a", 60 + i).toDataURL();
       opt.append(k, l, u);
       opt.addEventListener("mouseenter", () => this.onHover?.());
-      // Swallow the press so the title's "any key" prompt never sees it.
-      opt.addEventListener("mousedown", (e) => {
+      // Swallow the press so the title's "any key" prompt never sees it (mouse and touch).
+      opt.addEventListener("pointerdown", (e) => {
         e.stopPropagation();
-        e.preventDefault();
-        if (e.button === 0) this.onDifficultyPick?.(d.id);
+        if (e.button === 0) {
+          e.preventDefault();
+          this.onDifficultyPick?.(d.id);
+        }
       });
       this.diffEls.set(d.id, opt);
       this.diffMarks.set(d.id, k.src);

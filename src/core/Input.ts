@@ -1,5 +1,5 @@
 /**
- * Keyboard + mouse. Edge-triggered actions are stamped with the time they were pressed (in
+ * Keyboard, mouse and touch. Edge-triggered actions are stamped with the time they were pressed (in
  * gameplay seconds) so the combat code can measure the deflect window exactly, independent
  * of frame rate. An action is held while any of its sources (keys, mouse buttons, the test bot)
  * is down, so a second binding pressed while the first is held is a fresh press.
@@ -39,6 +39,8 @@ export class Input {
   private promptOut: PromptKey | null = null;
   /** Every fresh key press (menus that need more than a prompt: the title's difficulty choice). */
   onKeyDown: ((code: string) => void) | null = null;
+  /** Virtual stick from the touch overlay; added to the keyboard axes in axis(). */
+  private touchAxis = { x: 0, y: 0 };
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     window.addEventListener("keydown", (e) => {
@@ -64,7 +66,27 @@ export class Input {
     });
     window.addEventListener("blur", () => this.releaseAll());
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    // Touch / pen taps anywhere that is not a menu or touch-control button confirm a prompt
+    // (title "tap to begin", death / defeat / victory). Each pointer is its own source so one
+    // finger already down when the prompt arms cannot answer it.
+    const touchSrc = (e: PointerEvent) => `Touch${e.pointerId}`;
+    window.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
+      const t = e.target as Element | null;
+      if (t?.closest?.("button, .opt, #settings, #home, #scene, #touch")) return;
+      const src = touchSrc(e);
+      this.keys.add(src);
+      this.promptPress(src);
+    });
+    for (const type of ["pointerup", "pointercancel"] as const)
+      window.addEventListener(type, (e) => {
+        if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
+        const src = touchSrc(e);
+        this.keys.delete(src);
+        this.prompt?.stale.delete(src);
+      });
     window.addEventListener("mousedown", (e) => {
+      if ((e.target as Element | null)?.closest?.("#touch")) return;
       if (this.lockable && !this.locked) this.requestLock();
       const src = `Mouse${e.button}`;
       this.keys.add(src);
@@ -156,8 +178,9 @@ export class Input {
     const p = this.prompt;
     if (!p || this.realClock < p.at || p.stale.has(code)) return null;
     let k: PromptKey | null = null;
+    const touch = code.startsWith("Touch");
     if (code === "Escape" || code === "Backspace") k = "back";
-    else if ((p.keys === "any" && !NOT_ANY.test(code)) || code === "Enter" || code === "NumpadEnter" || code === "KeyE" || code === "Space" || code === "Mouse0") k = "confirm";
+    else if ((p.keys === "any" && (!NOT_ANY.test(code) || touch)) || code === "Enter" || code === "NumpadEnter" || code === "KeyE" || code === "Space" || code === "Mouse0" || touch) k = "confirm";
     if (!k) return null;
     this.prompt = null;
     this.promptOut = k;
@@ -213,6 +236,8 @@ export class Input {
     this.keys.clear();
     if (this.isHeld("block")) this.guardUp = this.clock;
     this.held.clear();
+    this.touchAxis.x = 0;
+    this.touchAxis.y = 0;
   }
 
   /** Drop every buffered press (a prompt answer or a restart must not leak into the fight). */
@@ -251,6 +276,23 @@ export class Input {
   /** Test bot: overrides the movement keys when set. */
   botAxis: { x: number; y: number } | null = null;
 
+  /** Virtual stick from the touch overlay (x right, y forward; magnitude clamped to 1). */
+  setTouchAxis(x: number, y: number): void {
+    const l = Math.hypot(x, y);
+    if (l > 1) {
+      x /= l;
+      y /= l;
+    }
+    this.touchAxis.x = x;
+    this.touchAxis.y = y;
+  }
+
+  /** Camera look from a touch / pen drag, in pixels (same units as locked mouse movement). */
+  addLook(dx: number, dy: number): void {
+    this.mouseDX += dx * this.sensitivity;
+    this.mouseDY += dy * this.sensitivity;
+  }
+
   requestLock(): void {
     if (document.pointerLockElement === this.canvas) return;
     try {
@@ -267,8 +309,8 @@ export class Input {
 
   axis(): { x: number; y: number } {
     if (this.botAxis) return this.botAxis;
-    let x = 0;
-    let y = 0;
+    let x = this.touchAxis.x;
+    let y = this.touchAxis.y;
     if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) y += 1;
     if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) y -= 1;
     if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) x += 1;

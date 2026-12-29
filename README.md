@@ -6,7 +6,7 @@ A samurai named Ren comes back to the castle gate that stayed shut ten winters a
 - **Duel Mode:** a single fight against the general.
 - Deflect, break posture and take the opening blow; a clean dodge through a live blade is a perfect dodge.
 
-Desktop Chrome or Edge, keyboard and mouse.
+Desktop Chrome or Edge with keyboard and mouse; phones and tablets with on-screen touch controls.
 
 ## Run
 
@@ -29,6 +29,8 @@ npm run dev
 | R | gourd |
 | 1, 2, 3 | abilities |
 | O | settings |
+
+On a phone or tablet the touch overlay appears in the fight: left stick moves, drag the open screen to look, the right buttons strike (hold for a charged cut), guard (tap on impact to deflect), dodge and jump, with a small row for heal, lock-on and abilities. Tap the screen to confirm prompts. Use `?touch=1` to force the touch overlay on a desktop, or `?touch=0` to turn it off.
 
 ## Credits and licence
 

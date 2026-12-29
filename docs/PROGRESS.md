@@ -126,3 +126,18 @@ One entry per plan step in `docs/05-PLAN.md`. Agent name is the model that did t
   - `DUEL_URL=http://localhost:5410/ node tools/mech.mjs`: `ALL PASS`.
 - **Not run:** an in-engine playthrough of the C00 title card (verified by source and build only).
 
+
+## Step 9: Touch controls
+- **Agent:** DeepSeek 4.1 Flash 12-14
+- **Done:**
+  - `src/ui/TouchControls.ts`: on-screen overlay for phones and tablets. A left virtual stick (deadzone 0.12, clamped radius) writes `Input.setTouchAxis` (up = forward); dragging the open screen feeds `Input.addLook` for the camera; a 2×2 pad has Dodge, Jump, Guard (tap on impact to deflect, hold to block) and Strike (hold for a charged cut); a small row has Heal, Lock, and abilities 1–3. Each button presses/releases the real `Action` through `Input`, so deflect timing, anti-mash, guard hold and movement semantics are unchanged. Clear on blur and when the fight ends; safe-area insets and responsive sizes for landscape/portrait; `?touch=1` forces it on, `?touch=0` disables it, and a coarse/no-hover pointer, any touch points, or the first real touch switches it on automatically (`body.touch`).
+  - `src/core/Input.ts`: virtual stick axis folded into `axis()` and reset in `releaseAll()`; `addLook()` applies drag sensitivity; touch/pen taps confirm prompts (title "tap to begin", death/defeat/victory) through per-pointer `Touch<id>` sources, ignoring taps on menus, options and touch controls; touch codes count as confirm for both "any" and "menu" prompts.
+  - `src/ui/Hud.ts`, `index.html`, touch CSS: title difficulty options react on `pointerdown` (tap selects without starting the fight); touch sizing for settings, home and cutscene choices; desktop key table, title difficulty hint and cutscene skip hint hidden on touch; HUD moved clear of the controls; viewport adds `viewport-fit=cover`.
+  - `src/main.ts`: mounts the touch controls and exposes `window.__duel.touch`. `README.md`: phone/tablet support and control summary.
+- **Checked:**
+  - `npm run build` passed (only the existing chunk-size warning).
+  - Scripted mobile Chromium check against preview (port 5410, `hasTouch`/`isMobile`, `/tmp/opencode/touchcheck.mjs`): 14/14 passed — auto-detect, `?touch=1` and `?touch=0`; overlay hidden on title and shown in fight; tap on title starts the fight; all 9 buttons feed press/release (attack holds); stick up/right moves the player and resets; dragging turns the camera; guard tap gives full window at first and shrinks on the third quick tap (0.25 → 0.25 → 0.25 → 0.22), a timed tap deflects the overhead, held guard blocks; touch taps answer death and defeat prompts; all controls in view with 52 px main / 40 px utility targets, clear of HUD in 844×390 and 390×844; zero console/page errors.
+  - `DUEL_URL=http://localhost:5410/ node tools/combat.mjs`: `ALL PASS (19)`.
+  - `DUEL_URL=http://localhost:5410/ node tools/mech.mjs`: `ALL PASS`.
+  - Title mouse/keyboard path rechecked with `?duel`: clicking each difficulty option selects without starting, Enter starts on the chosen preset, KeyJ starts a newly chosen preset, zero errors.
+- **Not run:** real phone/tablet touch test and human touch-feel review (no physical touch device in this environment; verified only with emulated touch events and geometry checks); `tools/menu.mjs` and `tools/difficulty.mjs` were attempted and fail on the pre-existing Home menu (`body.home` hides the title before a menu choice), not on this step's changes; the same checks pass on the title once home is skipped with `?duel`.

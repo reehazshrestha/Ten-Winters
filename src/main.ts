@@ -5,6 +5,7 @@ import { Input } from "./core/Input";
 import { deflectPosture, Game, KICK_HEAD_POSTURE, MIKIRI_POSTURE } from "./game/Game";
 import { GOURD, REZ } from "./game/Player";
 import { mountSettings } from "./ui/settings";
+import { mountTouchControls } from "./ui/TouchControls";
 import { mountStory } from "./story/story";
 import { JINPACHI, KAGEMARU, MASATORA, type BossProfile } from "./story/profiles";
 
@@ -198,9 +199,11 @@ declare global {
 }
 
 mountStory(game, mountSettings(game));
+const touchControls = mountTouchControls(game.input);
 
 window.__duel = {
   ready: false,
+  touch: touchControls,
   game,
   stats,
   rules: {
