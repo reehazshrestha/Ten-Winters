@@ -19,7 +19,7 @@ Title to first control. Night, blizzard. Black screen, then ten-years-ago image:
 
 - `c00_03` **REN** (low, controlled): "I remember how long we knocked."
 
-**Shot 4.** Wide: rooftop, keep behind, title card 雪刃.
+**Shot 4.** Wide: rooftop, keep behind, title card 十冬.
 
 
 ## C01: The Gatekeeper

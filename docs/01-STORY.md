@@ -1,4 +1,4 @@
-# Story: 雪刃 The Closed Gate
+# Story: 十冬 The Closed Gate
 
 ## Premise
 Shirakabe castle, a mountain hold. Ten winters ago a fever swept the lower town. Lord Hoshino, dying and afraid, ordered the gate shut with his own townspeople outside, in a blizzard. General Onikage Masatora swore to hold it. Before dawn the lord recovered his senses, wrote a letter lifting the order, and died. The letter was never delivered.

@@ -87,7 +87,7 @@ const LIST: SceneSpec[] = [
       {
         id: "C00-4",
         dur: 3.2,
-        titleCard: "雪刃",
+        titleCard: "十冬",
         player: r(0, 3.8),
         boss: b(0, -2),
         camera: cam([-2.5, 3.2, 9], [-1.2, 2.9, 8], [-2.5, 2.4, -8], [-2.5, 2.4, -8], 52, 50),

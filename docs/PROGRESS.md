@@ -114,3 +114,15 @@ One entry per plan step in `docs/05-PLAN.md`. Agent name is the model that did t
   - `DUEL_URL=http://localhost:5410/ node tools/mech.mjs`: `ALL PASS`.
 - **Not run:** a live listening check of the male-synth player voice and a human by-eye playthrough of the animations (contact sheets and deterministic audio/browser checks only).
 
+
+## Step 8: Rename title and leftover text sweep
+- **Agent:** DeepSeek 4.1 Flash 12-14
+- **Done:**
+  - Renamed the remaining old title `雪刃` to the game title `十冬` on the C00 prologue title card (`src/story/shots.ts`) and in the story/cutscene docs (`docs/01-STORY.md`, `docs/03-CUTSCENES.md`).
+  - Full-repo sweep for gendered player text and old-title leftovers: no `her/she/kunoichi` UI strings or dialogue remain in `src/`, `index.html`, `README.md`, `src/story/dialogue.json`, `docs/dialogue.json` or public files (the remaining matches are the old source rig filename `assets_src/kunoichi-player.glb` used by `tools/retarget_hero.mjs`, a fallback-model path in `tools/blender/char_map.json`, and the historical notes in `docs/05-PLAN.md`). Title screen already used 十冬 / TEN WINTERS; README credits were finished in Step 7.
+- **Checked:**
+  - `npm run build` passed.
+  - `DUEL_URL=http://localhost:5410/ node tools/combat.mjs`: `ALL PASS (19)`.
+  - `DUEL_URL=http://localhost:5410/ node tools/mech.mjs`: `ALL PASS`.
+- **Not run:** an in-engine playthrough of the C00 title card (verified by source and build only).
+
