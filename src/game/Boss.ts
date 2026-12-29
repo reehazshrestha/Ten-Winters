@@ -356,6 +356,9 @@ export class Boss {
     this.setClip("idle", 0);
   }
 
+  /** Cutscenes force the sword trail on. */
+  showTrail = false;
+
   setClip(name: string, fade = 0.15, t0 = 0): void {
     this.clipNow = name;
     this.ch.play(name, fade, t0);
@@ -983,7 +986,7 @@ export class Boss {
     this.ch.rig.vel.copy(this.vel);
     this.ch.step(dt * this.tempo, wind, t);
     const a = this.attack;
-    this.ch.trail.emitting =
+    this.ch.trail.emitting = this.showTrail ||
       this.state === "attack" && !!a && a.perilous !== "grab" && a.hits.some((h, i) => (!this.hitDone[i] || this.stateT < h.t1) && this.stateT > h.t0 - 0.06 && this.stateT < h.t1);
   }
 }

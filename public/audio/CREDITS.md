@@ -62,3 +62,7 @@ built by `tools/sfx/make_sfx.py` (trimmed, mono 44.1 kHz, peak-normalised OGG Vo
 - `whoosh_0..3.ogg`, `whooshHeavy_0..2.ogg`: artisticdude, "Swishes Sound Pack", https://opengameart.org/content/swishes-sound-pack (CC0 1.0).
 - `snow_0..5.ogg`, `land_0..5.ogg`: Corsica_S, "42 Snow and Gravel Footsteps", https://opengameart.org/content/42-snow-and-gravel-footsteps (CC0 1.0 per page/readme).
 - `draw_0..1.ogg`, `sheathe_0..1.ogg`: Vehicle, "Fantasy Weapons and Apparel SFX Library", https://opengameart.org/content/fantasy-weapons-and-apparel-sfx-library (CC0 1.0 per page/readme).
+
+## Acted takes (Chatterbox)
+
+Voice files were regenerated with [Chatterbox](https://github.com/resemble-ai/chatterbox) (Resemble AI, MIT licence; output carries its inaudible Perth watermark). Reference timbres are the Kokoro preset voices above. Settings: `tools/voice/make_voices_emotion.py`.

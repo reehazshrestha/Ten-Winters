@@ -24,8 +24,9 @@
  * blade through the touch point, sparks spawn exactly there, and a stopped swing rebounds
  * instead of following through the defender's body.
  */
+import { withKeys } from "../core/bindings";
 import type { Settings } from "../ui/settings";
-import type { BossProfile } from "../story/profiles";
+import { JINPACHI, KAGEMARU, MASATORA, type BossProfile } from "../story/profiles";
 import type { ShotSpec } from "../story/shots";
 import * as THREE from "three";
 import { GameAudio } from "../audio/Audio";
@@ -39,7 +40,8 @@ import { Input } from "../core/Input";
 import { clamp, damp, lerp, segSegDist, smooth } from "../core/math";
 import { Blizzard } from "../fx/Blizzard";
 import { Fx } from "../fx/Fx";
-import { Snow } from "../fx/Snow";
+import { Petals, Snow } from "../fx/Snow";
+import { Foliage } from "../world/Foliage";
 import { Post } from "../render/Post";
 import { Hud, BOSS_NAME } from "../ui/Hud";
 import { Arena } from "../world/Arena";
@@ -72,7 +74,7 @@ export function deflectPosture(h: HitDef, chain: number): number {
   return DIFFICULTY.deflectPosture * (1 + 0.12 * Math.min(chain, 4)) * (h.heavy ? 1.15 : 1);
 }
 
-type GState = "title" | "fight" | "deathblow" | "finisher" | "victory" | "dying" | "defeat";
+type GState = "title" | "collapse" | "fight" | "deathblow" | "finisher" | "victory" | "dying" | "defeat";
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -131,10 +133,16 @@ export interface DuelStats {
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
+  private readonly keyLight = new THREE.PointLight(0xffd2a0, 0, 9, 1.6);
+  private readonly landed = new WeakSet<object>();
+  private readonly turned = new Set<object>();
   readonly camera = new THREE.PerspectiveCamera(52, 16 / 9, 0.1, 3000);
   readonly post: Post;
   readonly arena: Arena;
   readonly snow = new Snow(9000);
+  private readonly petals = new Petals();
+  private readonly foliage = new Foliage();
+  private sharpShadows = false;
   readonly blizzard = new Blizzard();
   readonly fx: Fx;
   /** Procedural bodies (default + fallback); the slots may swap them for skinned ones. */
@@ -160,6 +168,14 @@ export class Game {
   private slowScale = 1;
   /** Resurrection cutscene: camera, bars and the rising slow-mo hold while Ren gets up. */
   private reviveCam = false;
+  /** Power-up cinematic: seconds in (-1 = off), its length, and whether the burst has fired. */
+  private surgeT = -1;
+  /** Next unfired beat of the cutscene shot on screen. */
+  private beatI = 0;
+  /** Off in timing tests, which count the ability from the key press. */
+  cinematics = true;
+  private surgeDur = 0;
+  private surgeBurst = false;
   private reviveReal = 0;
   timeScale = 1;
   locked = true;
@@ -247,8 +263,10 @@ export class Game {
     this.scene.environmentIntensity = 0.32;
     pmrem.dispose();
 
-    this.scene.add(this.snow.points, this.blizzard.group);
+    this.scene.add(this.snow.points, this.petals.points, this.foliage.group, this.blizzard.group);
     this.fx = new Fx(this.scene);
+    // Cutscene key light: added once (a light appearing later would recompile every material).
+    this.scene.add(this.keyLight);
     this.fx.onPop = (big) => this.audio.crackerPop(big);
     this.playerBody.addTo(this.scene);
     this.bossBody.addTo(this.scene);
@@ -343,19 +361,27 @@ export class Game {
   private resT = 0;
   private resFrames = 0;
 
+  private lowEnd = false;
+  private slowWindows = 0;
+  onTooSlow: (() => void) | null = null;
+
   private autoResolution(dt: number): void {
     if (this.lockedRatio) return;
     this.resT += dt;
     this.resFrames++;
     if (this.resT < 2) return;
     const fps = this.resFrames / this.resT;
+    // Weak laptops may go a step smaller than others before anything else is given up.
+    const floor = !this.lowEnd ? 0.65 : (window.devicePixelRatio || 1) >= 2 ? 0.75 : 0.6; // dense phone screens blur sooner
+    if (fps < 38 && this.ratio <= floor + 0.01 && !this.lowEnd && ++this.slowWindows >= 3) this.onTooSlow?.();
+    else if (fps >= 38) this.slowWindows = 0;
     this.resT = 0;
     this.resFrames = 0;
     let next = this.ratio;
     if (fps < 45) {
-      next = Math.max(0.65, this.ratio - 0.1);
+      next = Math.max(floor, this.ratio - 0.1);
       // Do not climb back to a size that was just too slow.
-      this.ratioCeil = Math.max(0.65, this.ratio - 0.05);
+      this.ratioCeil = Math.max(floor, this.ratio - 0.05);
     } else if (fps > 57) next = Math.min(this.ratioCeil, this.ratio + 0.05);
     if (Math.abs(next - this.ratio) < 0.01) return;
     this.ratio = next;
@@ -374,6 +400,9 @@ export class Game {
     this.post.configure(s);
     this.arena.configure(s.shadows, s.lanterns);
     this.snowK = s.snow;
+    this.lowEnd = !s.ao && !s.lanterns && !s.reflections;
+    this.foliage.group.visible = s.foliage;
+    this.sharpShadows = s.sharpShadows;
     this.arena.atmosphere.time = s.timeOfDay;
     this.arena.atmosphere.weather = s.weather;
     this.cam.shakeScale = s.shake;
@@ -404,6 +433,7 @@ export class Game {
    * ever be read by the screen that asked for it.
    */
   private go(s: GState): void {
+    this.endCutsceneLook();
     // Pointer lock and the hidden cursor belong to the fight; every menu / overlay frees the mouse.
     const fighting = s === "fight" || s === "deathblow" || s === "finisher";
     this.input.lockable = fighting;
@@ -439,6 +469,7 @@ export class Game {
     this.finPlunged = false;
     this.deflectChain = 0;
     this.curseK = this.healK = this.reviveK = this.rageK = 0;
+    this.surgeT = -1;
     this.reviveCam = false;
     this.reviveReal = 0;
     this.nearMissSeen = -1;
@@ -494,6 +525,7 @@ export class Game {
   }
 
   toTitle(): void {
+    this.endCutsceneLook();
     this.go("title");
     this.profile = null;
     this.boss.configure(null);
@@ -538,6 +570,7 @@ export class Game {
   /** Story mode (src/story): the boss being fought, and the hooks back into its menus. */
   private profile: BossProfile | null = null;
   onStoryVictory: (() => boolean) | null = null;
+  sparesBoss: (() => boolean) | null = null;
   onLeaveFight: (() => void) | null = null;
   /** Story hooks: take over the end of a first deathblow (C06) and the final blow (C07 choice). */
   onDeathblowEnd: (() => boolean) | null = null;
@@ -572,14 +605,69 @@ export class Game {
   endCutscene(): void {
     this.cutsceneOn = false;
     this.onCutsceneTick = null;
+    this.bossBody.setVariant(this.profile?.body ?? null);
+    this.player.showTrail = this.boss.showTrail = false;
+    this.player.pos.y = this.boss.pos.y = 0;
+    this.arena.atmosphere.setMood(this.profile?.arena ?? null);
     this.playerBody.setVisible(true);
     this.bossBody.setVisible(true);
+  }
+
+  /** Per step inside a shot: glide and leap the actors, and fire the shot's beats. */
+  moveCutscene(shot: ShotSpec, t: number, dur: number): void {
+    const u = clamp(t / dur, 0, 1);
+    const move = (a: ShotSpec["player"], pos: THREE.Vector3, f: typeof this.player | typeof this.boss) => {
+      if (a?.then && u >= a.then.t && !this.turned.has(f)) {
+        this.turned.add(f);
+        f.setClip(a.then.clip, 0.12);
+      }
+      f.vel.set(0, 0, 0);
+      if (!a?.to && !a?.hop) return;
+      const e = smooth(u);
+      const to = a.to ?? a.at;
+      // The legs walk or run at the speed the body is really travelling.
+      const speed = (6 * u * (1 - u)) / dur;
+      if (!a.hop) f.vel.set((to[0] - a.at[0]) * speed, 0, (to[1] - a.at[1]) * speed);
+      pos.set(lerp(a.at[0], to[0], e), Math.sin(Math.PI * u) * (a.hop ?? 0), lerp(a.at[1], to[1], e));
+    };
+    move(shot.player, this.player.pos, this.player);
+    move(shot.boss, this.boss.pos, this.boss);
+    for (const [i, beat] of (shot.beats ?? []).entries()) {
+      if (i < this.beatI || u < beat.t) continue;
+      this.beatI = i + 1;
+      if (beat.kind === "swing") this.audio.whoosh(true);
+      else if (beat.kind === "jump") this.audio.jump();
+      else if (beat.kind === "land") {
+        this.audio.land();
+        this.fx.kickPuff(this.player.pos);
+        this.cam.shake(0.25);
+      } else {
+        // Sparks where the two blades are closest to meeting.
+        const at = _a.copy(this.player.ch.rig.tipW).add(this.boss.ch.rig.tipW).multiplyScalar(0.5);
+        const out = new THREE.Vector3().subVectors(this.camera.position, at).normalize();
+        this.fx.deflect(at, out, 1.4);
+        this.fx.kickPuff(this.player.pos);
+        this.fx.kickPuff(this.boss.pos);
+        this.audio.clang(1);
+        this.cam.shake(0.45);
+        this.post.hitFlash(0.14, 0xfff0d0);
+        this.post.kickAberration(0.8);
+      }
+    }
   }
 
   /** Place the actors and drive the camera for one cutscene shot. */
   stageCutsceneShot(shot: ShotSpec, camDur: number): void {
     const p = this.player;
     const b = this.boss;
+    this.beatI = 0;
+    this.turned.clear();
+    // A scene plays before its fight is set up, so dress the boss for the scene, not for the last fight.
+    const who = /^C0(0-|1|2)/.test(shot.id) ? JINPACHI : /^C0[34]/.test(shot.id) ? KAGEMARU : MASATORA;
+    this.bossBody.setVariant(who.body ?? null);
+    this.arena.atmosphere.setMood(this.profile?.arena ?? null);
+    p.showTrail = !!shot.player?.trail;
+    b.showTrail = !!shot.boss?.trail;
     this.playerBody.setVisible(!shot.hidePlayer);
     this.bossBody.setVisible(!shot.hideBoss);
     if (shot.player) {
@@ -611,9 +699,37 @@ export class Game {
     this.input.flush();
     this.input.resetMash();
     if (shot.camera) this.cam.setShot(shot.camera, camDur);
+    // Close-ups (long lens on Ren) put his blade away.
+    const close = !shot.hidePlayer && (shot.camera?.fovFrom ?? 60) <= 33;
+    (this.playerBody.active as { showBlade?: (on: boolean) => void }).showBlade?.(!close);
+    // A warm key from beside the camera, so faces and armour read against the moonlit sky.
+    const c = shot.camera;
+    this.keyLight.intensity = c && !shot.black ? 7 : 0;
+    if (c) {
+      this.keyLight.position.set(...c.from).lerp(_a.set(...c.lookFrom), 0.45);
+      this.keyLight.position.x += 1.1;
+      this.keyLight.position.y += 0.7;
+    }
+  }
+
+  private endCutsceneLook(): void {
+    this.keyLight.intensity = 0;
+    (this.playerBody.active as { showBlade?: (on: boolean) => void }).showBlade?.(true);
+  }
+
+  /** Snow thrown up (with a thud) the moment a falling body reaches the roof. */
+  private landFx(f: { pos: THREE.Vector3; ch: { rig: { chestW: THREE.Vector3 } } }): void {
+    if (this.landed.has(f) || f.ch.rig.chestW.y > 0.6) return;
+    this.landed.add(f);
+    const at = f.ch.rig.chestW;
+    this.fx.slam(at);
+    this.fx.kickPuff(f.pos);
+    this.audio.land();
+    this.cam.shake(0.5);
   }
 
   private leaveFight(): void {
+    this.endCutsceneLook();
     this.toTitle();
     this.onLeaveFight?.();
   }
@@ -643,6 +759,13 @@ export class Game {
     this.hud.setBossName(profile.kanji, profile.latin);
     this.hud.setStory(true);
     this.beginIntro();
+    this.bark("start");
+  }
+
+  /** A short spoken line from the current story boss (no-op outside story mode). */
+  private bark(what: "start" | "win"): void {
+    const id = this.profile?.id;
+    if (id) this.audio.sayLine(`b_${id.slice(0, 3)}_${what}`, () => {});
   }
 
   /** Lay the story boss over the chosen difficulty (applyDifficulty resets it next fight). */
@@ -734,6 +857,8 @@ export class Game {
       this.hitstop -= dt;
       ts = 0.02;
     } else if (this.held.size && !this.pending) this.releaseHolds();
+    const surging = this.surgeT >= 0;
+    if (surging) ts = 1;
     this.timeScale = ts;
     const g = dt * ts;
     this.gameTime += g;
@@ -752,6 +877,8 @@ export class Game {
     if (this.cutsceneOn) {
       // Cutscene on screen: only its own clock advances, whatever fight state is underneath.
       this.onCutsceneTick?.(dt);
+    } else if (surging) {
+      this.tickSurge(dt);
     } else switch (this.state) {
       case "title":
         b.update(g, p.pos, true);
@@ -761,6 +888,9 @@ export class Game {
       case "fight":
         this.fight(g);
         break;
+      case "collapse":
+        this.collapse(g);
+        break;
       case "deathblow":
         this.deathblow(g);
         break;
@@ -769,6 +899,7 @@ export class Game {
         break;
       case "dying":
         this.dying(g, prompt);
+        this.landFx(this.player);
         break;
       case "defeat":
       case "victory":
@@ -776,6 +907,7 @@ export class Game {
         p.update(g, null, this.cam.moveYaw, b.pos, false);
         b.sense.down = this.state === "defeat";
         b.update(g, p.pos, true);
+        this.landFx(this.state === "defeat" ? p : b);
         if (!this.promptShown && this.endT > (this.state === "victory" ? 4.5 : 1.0)) {
           this.promptShown = true;
           this.hud.showPrompt();
@@ -791,11 +923,49 @@ export class Game {
     }
 
     p.step(g, this.wind, this.gameTime);
-    b.step(g, this.wind, this.gameTime);
+    b.step(surging ? 0 : g, this.wind, this.gameTime);
     this.auras(g);
-    if (this.state === "fight" && !this.cutsceneOn) this.contacts();
+    if (this.state === "fight" && !this.cutsceneOn && !surging) this.contacts();
     this.fx.updateGame(g);
     this.drainEvents();
+  }
+
+  /** Ability 1: hold the fight and give the power-up its own shot (scripted bots skip it). */
+  private beginSurge(): void {
+    if (!this.cinematics || this.state !== "fight" || this.bot.play || this.bot.deflect) return;
+    this.surgeT = 0;
+    this.surgeDur = this.stats.abilities.curse > 1 ? 1.1 : 2.2;
+    this.surgeBurst = false;
+    this.barsTarget = 1;
+    this.cam.setMode("surge");
+    this.hud.showFight(false);
+    this.player.setClip("reviveBurst", 0.1);
+    this.audio.revive();
+    this.audio.sayLine("b_ren_surge", () => {});
+  }
+
+  private tickSurge(dt: number): void {
+    const p = this.player;
+    this.surgeT += dt;
+    if (!this.surgeBurst && this.surgeT >= this.surgeDur * 0.5) {
+      this.surgeBurst = true;
+      p.abil.curseT = ABILITY.curse.duration;
+      const r = p.ch.rig;
+      this.fx.curseIgnite(r.hiltW, r.tipW);
+      this.fx.reviveBurst(r.chestW);
+      this.post.hitFlash(0.2, 0x6a3ad0);
+      this.post.shock(_a.copy(r.chestW), 0.3, 0.03, 0.4);
+      this.post.kickAberration(1);
+      this.cam.shake(0.45);
+      this.audio.reviveBurst();
+    }
+    if (this.surgeT < this.surgeDur) return;
+    this.surgeT = -1;
+    this.barsTarget = 0;
+    this.input.flush();
+    this.cam.setMode(this.locked ? "lock" : "free");
+    p.setClip("curse", 0.12);
+    this.hud.showFight(true);
   }
 
   /** Leave the resurrection cutscene: give the camera and the letterbox back to the fight. */
@@ -1432,6 +1602,13 @@ export class Game {
   private killPlayer(): void {
     const p = this.player;
     p.die();
+    this.landed.delete(p);
+    const chest = p.ch.rig.chestW.clone();
+    const away = _a.subVectors(p.pos, this.boss.pos).setY(0).normalize().setY(0.7).normalize();
+    this.fx.inkBurst(chest, away);
+    this.post.hitFlash(0.45, 0x4a0000);
+    this.post.kickAberration(1.4);
+    this.cam.shake(0.7);
     this.pending = null;
     this.releaseHolds();
     this.go("dying");
@@ -1493,6 +1670,7 @@ export class Game {
   private trueDeath(): void {
     this.go("defeat");
     this.stats.defeats++;
+    this.bark("win");
     this.hud.showEnd("defeat");
     this.audio.setTaiko(false);
     this.desatTarget = 0.65;
@@ -1600,6 +1778,7 @@ export class Game {
 
   /** Resume the fight after the phase-change scene: he rises into phase 2 with one marker left. */
   resumeSecondPhase(): void {
+    this.endCutsceneLook();
     const p = this.player;
     const b = this.boss;
     this.endCutscene();
@@ -1620,11 +1799,66 @@ export class Game {
     b.rise();
   }
 
+  private bowT = 0;
+  private bowDone: (() => void) | null = null;
+
+  /**
+   * The last blow of the story: he reels upright, sinks to one knee with his head bowed, snow lifts
+   * round him, and only then does the scene begin.
+   */
+  bowDown(done: () => void): void {
+    const b = this.boss;
+    this.go("collapse");
+    this.bowT = 0;
+    this.bowDone = done;
+    b.enter("finished");
+    b.setClip("idle", 0.3);
+    this.pending = null;
+    this.releaseHolds();
+    this.fx.dot.active = false;
+    this.fx.glyph.hide();
+    this.player.enter("move");
+    this.player.setClip("idle", 0.3);
+    this.cam.setMode("finisher");
+    this.hud.showFight(false);
+    this.barsTarget = 1;
+    this.audio.setTaiko(false);
+    this.audio.setDuck(0.35);
+    this.audio.deathSting();
+    this.slowT = 0;
+    this.slowDur = 1.4;
+    this.slowScale = 0.5;
+  }
+
+  private collapse(g: number): void {
+    const p = this.player;
+    const b = this.boss;
+    const before = this.bowT;
+    this.bowT += g;
+    p.update(g, null, this.cam.moveYaw, b.pos, false);
+    b.update(g, p.pos, true);
+    const at = (t: number) => before < t && this.bowT >= t;
+    if (at(0.45)) b.setClip("staggerEnd", 0.9); // the slow cross-fade is the sink to one knee
+    if (at(1.25)) {
+      this.fx.slam(b.pos);
+      this.fx.kickPuff(b.pos);
+      this.audio.land();
+      this.cam.shake(0.45);
+      this.desatTarget = 0.4;
+    }
+    if (at(2.8)) {
+      const done = this.bowDone;
+      this.bowDone = null;
+      done?.();
+    }
+  }
+
   startFinisher(): void {
     const b = this.boss;
     this.go("finisher");
     this.placeForDeathblow("finisher");
     b.enter("finished");
+    this.landed.delete(b);
     this.cam.setMode("finisher");
     this.hud.showFight(false);
     this.barsTarget = 1;
@@ -1670,7 +1904,8 @@ export class Game {
       this.finPlunged = true;
       b.health = 0;
       b.markers = 0;
-      b.setClip("finished", 0.05);
+      // In the story the boss lives to speak in the next scene: he stays on one knee instead of falling.
+      b.setClip(this.sparesBoss?.() ? "staggerEnd" : "finished", this.sparesBoss?.() ? 0.3 : 0.05);
       this.plungeFx(1);
       this.audio.finisher();
       this.hud.markerTaken(0);
@@ -1678,6 +1913,8 @@ export class Game {
     if (!this.finInk2 && t >= tl.withdraw) {
       this.finInk2 = true;
       this.withdrawFx();
+      // The blade comes out and, if this is the end of him, so does his strength: he pitches forward.
+      if (!this.sparesBoss?.()) b.setClip("dead", 0.7);
     }
     if (t >= tl.end) {
       this.go("victory");
@@ -1806,7 +2043,15 @@ export class Game {
       else if (e === "dodge") {
         au.dodge(this.player.dodgeSide);
         this.fx.kickPuff(this.player.pos);
-      } else if (e === "dodgeLand") au.dodgeLand();
+        this.fx.kickPuff(this.player.pos);
+        // The dash reads as speed: a smear, a lens tug and a push of the camera.
+        this.post.dash();
+        this.post.kickAberration(0.9);
+        this.cam.punch(0.3);
+      } else if (e === "dodgeLand") {
+        au.dodgeLand();
+        this.fx.kickPuff(this.player.pos);
+      }
       else if (e === "swing") au.whoosh(false);
       else if (e === "swingHeavy") au.whoosh(true);
       else if (e === "land") au.land();
@@ -1835,6 +2080,7 @@ export class Game {
       else if (e === "curseCast") {
         this.stats.abilities.curse++;
         au.curseIgnite();
+        this.beginSurge();
       } else if (e === "curseOn") {
         const r = this.player.ch.rig;
         this.fx.curseIgnite(r.hiltW, r.tipW);
@@ -1897,7 +2143,7 @@ export class Game {
       } else if (e === "sip") this.audio.sip();
       else if (e.startsWith("teach:")) {
         const text = this.profile?.teach?.[e.slice(6)];
-        if (text) this.hud.tip(text, 4.2);
+        if (text) this.hud.tip(withKeys(text), 4.2);
       } else if (e === "rise") {
         au.bossRise();
         this.fx.breakBurst(this.boss.ch.rig.chestW);
@@ -2052,6 +2298,13 @@ export class Game {
     this.blizzard.group.visible = sky.wind > 0.8 && sky.streak < 0.5;
     this.snow.update(this.realTime, this.camera.position, this.windK * sky.wind, window.innerHeight * this.ratio);
     if (render) this.autoResolution(dt);
+    this.petals.update(this.realTime, this.camera.position, window.innerHeight * this.ratio);
+    this.cam.sprint = this.state === "fight" && this.player.running;
+    this.foliage.update(this.realTime, this.camera.position, this.windK * sky.wind);
+    this.post.wet = sky.streak;
+    const rp = this.player.pos;
+    // Cutscenes and wide views need the whole roof's shadows.
+    this.arena.focusShadows(this.sharpShadows && this.state === "fight" && !this.cutsceneOn, (rp.x + this.boss.pos.x) / 2, (rp.z + this.boss.pos.z) / 2);
     this.blizzard.update(this.realTime, this.camera.position, this.wind, this.windK);
     // The finisher's bleed turns the moon to blood.
     this.arena.blood = this.state === "finisher" || this.state === "victory" ? Math.min(1, this.post.desat * 1.6) : 0;

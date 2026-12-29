@@ -1016,6 +1016,55 @@ export class SkinnedCharacter implements Fighter {
     this.lastSocket.q.copy(this.swordSocket.quaternion);
   }
 
+  private sprintW = 0;
+
+  /**
+   * Sprinting carries the blade the shinobi way: trunk pitched forward, sword hand low behind the
+   * hip with the edge trailing, free arm swept back. Laid over the run clip; the legs stay its own.
+   * Changed bones go on the `untwisted` list so the next step starts from the clip pose again.
+   */
+  private applySprint(dt: number): void {
+    this.sprintW += ((this.logical === "run" ? 1 : 0) - this.sprintW) * (1 - Math.exp(-dt * 10));
+    const w = this.sprintW;
+    if (w < 0.01) return;
+    const g = (n: string) => this.bones.get(n);
+    const fwd = new THREE.Vector3(Math.sin(this.rig.yaw), 0, Math.cos(this.rig.yaw));
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    const aim = (f: number, r: number, u: number) => new THREE.Vector3().addScaledVector(fwd, f).addScaledVector(right, r).setY(u).normalize();
+    const turn = (b: THREE.Bone, delta: THREE.Quaternion) => {
+      this.untwisted.push({ bone: b, p: b.position.clone(), q: b.quaternion.clone() });
+      turnBone(b, _gq.identity().slerp(delta, w));
+    };
+    this.rig.root.updateMatrixWorld(true);
+    const lean = (name: string, angle: number) => {
+      const b = g(name);
+      if (b) turn(b, new THREE.Quaternion().setFromAxisAngle(right, -angle));
+    };
+    lean("Spine1", 0.2);
+    lean("Spine2", 0.14);
+    lean("Head", -0.26);
+    const point = (name: string, child: string, dir: THREE.Vector3) => {
+      const b = g(name);
+      const c = g(child);
+      if (!b || !c) return;
+      b.updateWorldMatrix(true, true);
+      const now = c.getWorldPosition(new THREE.Vector3()).sub(b.getWorldPosition(new THREE.Vector3())).normalize();
+      turn(b, new THREE.Quaternion().setFromUnitVectors(now, dir));
+    };
+    point("RightArm", "RightForeArm", aim(-0.55, 0.5, -0.65));
+    point("RightForeArm", "RightHand", aim(-0.8, 0.3, -0.45));
+    point("LeftArm", "LeftForeArm", aim(-0.6, -0.4, -0.65));
+    point("LeftForeArm", "LeftHand", aim(-0.85, -0.2, -0.4));
+    const hand = g("RightHand");
+    if (!hand) return;
+    hand.updateWorldMatrix(true, true);
+    this.swordSocket.updateWorldMatrix(true, false);
+    const d = this.cfg.sword;
+    const hilt = new THREE.Vector3(0, d.tsuba, 0).applyMatrix4(this.swordSocket.matrixWorld);
+    const blade = new THREE.Vector3(0, d.tsuba + d.blade, 0).applyMatrix4(this.swordSocket.matrixWorld).sub(hilt).normalize();
+    turn(hand, new THREE.Quaternion().setFromUnitVectors(blade, aim(-0.9, 0.34, -0.22)));
+  }
+
   private releaseT = 0;
   private readonly lastArms: THREE.Quaternion[] = [];
   private readonly lastSocket = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
@@ -1061,7 +1110,8 @@ export class SkinnedCharacter implements Fighter {
     this.swordSocket.position.copy(this.sockPos);
     this.swordSocket.quaternion.copy(this.sockQ);
     let want = 0;
-    if (this.warp) {
+    // Captured swings are shown as recorded: steering the arms onto the procedural blade hid them.
+    if (this.warp && !this.cfg.mocap?.includes(this.logical)) {
       const t = this.tau;
       const tl = this.timeline(this.logical);
       for (const h of tl.hits) {
@@ -1319,6 +1369,9 @@ export class SkinnedCharacter implements Fighter {
     return true;
   }
 
+  private readonly seenHilt = new THREE.Vector3();
+  private readonly seenTip = new THREE.Vector3();
+
   private refresh(dt: number): void {
     const r = this.rig;
     if (this.applyGroundLift()) this.rig.root.updateMatrixWorld(true);
@@ -1328,6 +1381,15 @@ export class SkinnedCharacter implements Fighter {
     const d = this.cfg.sword;
     r.hiltW.set(0, d.tsuba, 0).applyMatrix4(this.swordSocket.matrixWorld);
     r.tipW.set(0, d.tsuba + d.blade, 0).applyMatrix4(this.swordSocket.matrixWorld);
+    // The trail follows the sword on screen; see below for what the combat code is given.
+    this.seenHilt.copy(r.hiltW);
+    this.seenTip.copy(r.tipW);
+    // Captured swings look like the recording, but connect with the tuned procedural blade, so
+    // reach and timing are the same as before the capture.
+    if (this.ref && this.warp && this.cfg.mocap?.includes(this.logical) && this.timeline(this.logical).hits.some((h) => this.tau > h.start - 0.1 && this.tau < h.end + 0.12)) {
+      r.hiltW.copy(this.ref.rig.hiltW);
+      r.tipW.copy(this.ref.rig.tipW);
+    }
     if (r.first) {
       r.prevHiltW.copy(r.hiltW);
       r.prevTipW.copy(r.tipW);
@@ -1404,6 +1466,7 @@ export class SkinnedCharacter implements Fighter {
       if (this.guardW() <= 0) this.guardT = -1;
     }
     this.applyArms(dt);
+    this.applySprint(dt);
     r.root.updateMatrixWorld(true);
     this.refresh(dt);
     const c = this.colliders;
@@ -1422,7 +1485,7 @@ export class SkinnedCharacter implements Fighter {
 
   frame(dt: number): void {
     for (const c of this.cloths) c.cloth.updateMesh();
-    this.trail.update(dt, this.rig.hiltW, this.rig.tipW);
+    this.trail.update(dt, this.seenHilt, this.seenTip);
   }
 
   beginRender(d: THREE.Vector3): void {
@@ -1453,6 +1516,11 @@ export class SkinnedCharacter implements Fighter {
     scene.add(this.rig.root);
     for (const c of this.cloths) scene.add(c.cloth.mesh);
     scene.add(this.trail.mesh);
+  }
+
+  /** Cutscene close-ups put the blade away: at that range it crosses the frame as a pale bar. */
+  showBlade(on: boolean): void {
+    this.swordSocket.visible = on;
   }
 
   setVisible(on: boolean): void {

@@ -84,6 +84,8 @@ export interface SkinnedConfig {
   /** Crossfade seconds per transition: "from>to", "*>to", "from>*" (logical names). */
   fades: Record<string, number>;
   events: EventTable;
+  /** Attacks whose clip is motion capture: no arm steering during the hit window. */
+  mocap?: string[];
   plans?: Record<string, Segment[]>;
   kicks: BoneKick[];
   /** Bones collapsed to nothing (their skin with them): the model's own head under a reused helmet. */
@@ -122,9 +124,6 @@ export const PLAYER_SKIN: SkinnedConfig = {
   bones: { hips: "Hips", chest: "Spine2", head: "Head", leftLeg: "LeftLeg", rightLeg: "RightLeg" },
   armsOnly: true,
   twist: {
-    attack1: { yaw: 0.6, step: 0.22, dip: 0.07 },
-    attack2: { yaw: -0.65, step: 0.18, dip: 0.06 },
-    attack3: { yaw: 0.35, step: 0.34, dip: 0.14 },
   },
   // offset / rot: fallback when the hand has no finger bones for `auto`.
   sword: {
@@ -186,6 +185,7 @@ export const PLAYER_SKIN: SkinnedConfig = {
     "*>death": 0.1,
   },
   events: MIXAMO_PLAYER,
+  mocap: ["attack1", "attack2", "attack3"],
   kicks: SPINE_KICK,
   attach: [],
   cloth: [],
@@ -241,7 +241,7 @@ export const BOSS_SKIN: SkinnedConfig = {
     drink: { clip: "taunt", fit: 1.8, alt: ["idle"] },
   },
   required: ["idle", "walk", "attack1", "combo2", "combo3", "overhead", "thrust", "leap", "block", "block_impact", "hit", "stagger", "finished"],
-  locomotion: { idle: "idle", walk: "walk", back: "walk_back", left: "strafe_left", right: "strafe_right", turnLeft: "turn_left", turnRight: "turn_right", walkSpeed: 1.7, runSpeed: 99 },
+  locomotion: { idle: "idle", walk: "walk", back: "walk_back", left: "strafe_left", right: "strafe_right", turnLeft: "turn_left", turnRight: "turn_right", run: "run", walkSpeed: 1.7, runSpeed: 6 },
   fades: {
     "*>block": 0.05,
     "*>recoil": 0.12,

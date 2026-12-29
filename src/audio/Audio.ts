@@ -29,7 +29,6 @@ interface CamLike {
   matrixWorld: { elements: ArrayLike<number> };
 }
 
-const MUTE_KEY = "ten-winters.muted";
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 export class GameAudio {
@@ -73,16 +72,32 @@ export class GameAudio {
     };
     window.addEventListener("pointerdown", kick);
     window.addEventListener("keydown", kick);
+    this.watchSilence();
+    // A browser can leave or put the context to sleep (no gesture yet, tab switch): any later press wakes it.
+    for (const type of ["pointerdown", "keydown"] as const)
+      window.addEventListener(type, () => { if (this.ctx instanceof AudioContext && this.ctx.state === "suspended") void this.ctx.resume(); }, true);
     window.addEventListener("keydown", (e) => {
       if (e.code !== "KeyM" || e.repeat) return;
-      const m = !(this.ctx ? this.mix.muted : localStorage.getItem(MUTE_KEY) === "1");
-      try {
-        localStorage.setItem(MUTE_KEY, m ? "1" : "0");
-      } catch {
-        /* storage blocked */
-      }
+      const m = !this.muted;
       if (this.ctx) this.mix.setMuted(m);
     });
+  }
+
+  /** A badge naming why nothing can be heard: muted, volume at zero, or held back by the browser. */
+  private watchSilence(): void {
+    const badge = document.createElement("button");
+    badge.type = "button";
+    badge.style.cssText = "position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:99;display:none;padding:8px 16px;background:#7a1610;color:#fff;border:0;border-radius:4px;font:14px system-ui;cursor:pointer";
+    document.body.appendChild(badge);
+    badge.addEventListener("click", () => {
+      this.mix?.setMuted(false);
+      this.start();
+    });
+    setInterval(() => {
+      const why = this.muted ? "Sound muted — click or press M" : this.levels[0] === 0 ? "Master volume is 0 — raise it in Settings" : this.ctx && !this.running ? "Browser blocked sound — click here" : "";
+      badge.style.display = why ? "block" : "none";
+      if (why) badge.textContent = why;
+    }, 500);
   }
 
   start(): void {
@@ -92,14 +107,7 @@ export class GameAudio {
       return;
     }
     this.attach(new AudioContext({ latencyHint: "interactive" }));
-    let muted = false;
-    try {
-      muted = localStorage.getItem(MUTE_KEY) === "1";
-    } catch {
-      /* storage blocked */
-    }
     this.mix.setLevels(...this.levels);
-    if (muted) this.mix.setMuted(true);
   }
 
   /** Build the graph on any context (tools/audio-render.mjs passes an OfflineAudioContext). */

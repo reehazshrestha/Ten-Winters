@@ -9,15 +9,15 @@ Title to first control. Night, blizzard. Black screen, then ten-years-ago image:
 
 **Shot 1.** Black. Wind only. 2 s.
 
-- `c00_01` **NARRATOR** (slow, old, tired): "Ten winters ago, the lord of Shirakabe gave one last order. Close the gate. Let no one in."
+- `c00_01` **NARRATOR** (slow, old, tired): "Ten winters ago, a dying lord gave one last order. Close the gate. Let no one in."
 
 **Shot 2.** Slow push toward the closed gate, snow blowing across.
 
-- `c00_02` **NARRATOR** (quieter on the last sentence): "Outside it stood his own people. Among them, a boy of twelve."
+- `c00_02` **NARRATOR** (quieter on the last sentence): "Outside it, in the snow, stood his own people. Among them... a boy of twelve."
 
 **Shot 3.** Smash to present. Ren's hand on the sword hilt, tilt up to his face.
 
-- `c00_03` **REN** (low, controlled): "I remember how long we knocked."
+- `c00_03` **REN** (low, controlled): "We knocked until my mother's hands stopped moving."
 
 **Shot 4.** Wide: rooftop, keep behind, title card 十冬.
 
@@ -32,16 +32,16 @@ Before fight 1. Jinpachi sits on the roof edge with a jar, sword across knees.
 
 **Shot 2.** Medium on Ren.
 
-- `c01_02` **REN** (flat, certain): "You held the bar on that gate. I heard your voice through the wood."
+- `c01_02` **REN** (flat, certain): "You dropped the bar on that gate. I heard your voice through the wood."
 
 **Shot 3.** Jinpachi stops drinking. Close up.
 
-- `c01_03` **JINPACHI** (shaken, pause first): "...The little one. With the red cord."
-- `c01_04` **JINPACHI** (small): "I was ordered."
+- `c01_03` **JINPACHI** (shaken, pause first): "No... The little one. With the red cord."
+- `c01_04` **JINPACHI** (small): "I had orders. God help me, I had orders!"
 
 **Shot 4.** Jinpachi stands, draws. Low angle.
 
-- `c01_05` **JINPACHI** (rising to a shout): "If you're alive, then what was any of it for? Draw!"
+- `c01_05` **JINPACHI** (rising to a shout): "If you lived... then what was any of it for? Draw your sword!"
 
 
 ## C02: The Red Cord
@@ -50,7 +50,7 @@ After fight 1.
 
 **Shot 1.** Jinpachi on his knees. Ren's blade at rest, not raised.
 
-- `c02_01` **JINPACHI** (breathless): "Finish it. I've waited."
+- `c02_01` **JINPACHI** (breathless): "Do it. I have waited ten years for someone to do it."
 
 **Shot 2.** Close on Ren.
 
@@ -78,7 +78,7 @@ Before fight 2. Lanterns go out one by one.
 
 **Shot 3.** Kagemaru raises the mask slightly: an old burn.
 
-- `c03_04` **KAGEMARU** (bitter): "I was outside that gate too. I chose to get back in."
+- `c03_04` **KAGEMARU** (bitter): "I stood outside that gate too. I climbed back in. You should have done the same."
 
 **Shot 4.** Mask down, blade up.
 
@@ -99,7 +99,7 @@ After fight 2. The lord's seal and last letter.
 
 **Shot 3.** Close on Ren, long silence.
 
-- `c04_03` **REN** (barely voiced): "It was never sent."
+- `c04_03` **REN** (barely voiced): "It was never sent. She died... and it was never sent."
 - `c04_04` **KAGEMARU** (ashamed): "The lord died before dawn. I found it. A captain who opened the gate then would have had to answer for the dead."
 
 
@@ -114,7 +114,7 @@ Before final fight. Moon behind the general.
 **Shot 2.** Close on the horned helm.
 
 - `c05_02` **REN** (sharp): "You guarded it against children."
-- `c05_03` **MASATORA** (the crack shows on 'only'): "I guarded my word. Without it I am only the man who did this."
+- `c05_03` **MASATORA** (the crack shows on 'only'): "I kept my word! Without it, I am only the man who did this."
 
 **Shot 3.** Ren holds up the letter.
 
@@ -122,7 +122,7 @@ Before final fight. Moon behind the general.
 
 **Shot 4.** Masatora looks, then draws.
 
-- `c05_05` **MASATORA** (denial into roar): "No. If that is true... no. Come, then. Prove it with steel."
+- `c05_05` **MASATORA** (denial into roar): "No. If that is true... No! Come, then. Prove it with steel!"
 
 
 ## C06: Second Oath
@@ -166,7 +166,7 @@ After second deathblow. Two buttons: SPARE / END.
 
 **Shot 2.** Ren alone lifts the bar. The gate opens on an empty road.
 
-- `c08b_02` **REN** (hollow): "Nobody is waiting."
+- `c08b_02` **REN** (hollow): "The gate is shut. And nobody is waiting."
 
 
 ## Combat barks

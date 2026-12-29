@@ -4,6 +4,7 @@
  * posture with the gourd count and the resurrection node (bottom-left, minimal). Title, death
  * and end screens use generated brush lettering.
  */
+import { type Bindable, keyLabel, onBindsChange } from "../core/bindings";
 import { rng } from "../core/math";
 import type { DifficultyName } from "../game/difficulty";
 import { brushStroke, brushText, KANJI_FONT, LATIN_FONT } from "./brush";
@@ -226,22 +227,25 @@ const HINTS: Record<EndKind, string> = {
   defeat: "Enter / click  ·  duel again          Esc  ·  title",
   victory: "Enter / click  ·  title",
 };
-/** Controls table: [keys, what they do]. */
-export const CONTROLS: [string, string][] = [
-  ["LMB · J", "strike  ·  hold: charged cut"],
-  ["RMB · K", "guard  ·  tap on impact: deflect"],
-  ["F", "parry"],
-  ["Shift", "step  ·  sprint  ·  into a thrust: mikiri"],
-  ["Space", "jump  ·  again: kick"],
-  ["WASD · mouse", "move · look  ·  MMB · Q  lock"],
-  ["R", "gourd"],
-  ["1 · 2 · 3", "curse  ·  crackers  ·  crow"],
-];
+/** Controls table: [keys, what they do], with the player's current mapping. */
+const controls = (): [string, string][] => {
+  const move = (["forward", "left", "back", "right"] as const).map((a) => keyLabel(a, 1));
+  return [
+    [keyLabel("attack"), "strike  ·  hold: charged cut"],
+    [keyLabel("block"), "guard  ·  tap on impact: deflect"],
+    [keyLabel("parry", 1), "parry"],
+    [keyLabel("dodge", 1), "step  ·  sprint  ·  into a thrust: mikiri"],
+    [keyLabel("jump", 1), "jump  ·  again: kick"],
+    [`${move.join(move.every((k) => k.length === 1) ? "" : " ")} · mouse`, `move · look  ·  ${keyLabel("lock", 3)}  lock`],
+    [keyLabel("heal", 1), "gourd"],
+    [(["ability1", "ability2", "ability3"] as const).map((a) => keyLabel(a, 1)).join(" · "), "curse  ·  crackers  ·  crow"],
+  ];
+};
 /** The three abilities: kanji, key, and the glow colour (ART_DIRECTION.md: violet is the curse's alone). */
-const ABILS: { id: "curse" | "crackers" | "crow"; kanji: string; key: string; glow: string; ink: string }[] = [
-  { id: "curse", kanji: "呪", key: "1", glow: "rgba(150,95,255,0.85)", ink: "#d9c8f2" },
-  { id: "crackers", kanji: "爆", key: "2", glow: "rgba(255,150,70,0.8)", ink: "#f1e4d2" },
-  { id: "crow", kanji: "鴉", key: "3", glow: "rgba(190,205,240,0.75)", ink: "#e6e9f0" },
+const ABILS: { id: "curse" | "crackers" | "crow"; kanji: string; glow: string; ink: string }[] = [
+  { id: "curse", kanji: "呪", glow: "rgba(150,95,255,0.85)", ink: "#d9c8f2" },
+  { id: "crackers", kanji: "爆", glow: "rgba(255,150,70,0.8)", ink: "#f1e4d2" },
+  { id: "crow", kanji: "鴉", glow: "rgba(190,205,240,0.75)", ink: "#e6e9f0" },
 ];
 
 const DIFFS: { id: DifficultyName; kanji: string; latin: string }[] = [
@@ -349,14 +353,17 @@ export class Hud {
     rule.className = "rule";
     rule.src = brushStroke(420, 16, "#d8cfc0", 33).toDataURL();
     keys.appendChild(rule);
-    CONTROLS.forEach(([k, l], i) => {
-      const kc = new Image();
-      kc.className = "kc";
-      kc.src = brushText(k, { size: 26, font: LATIN_FONT, weight: 700, color: "#f1e9dc", seed: 40 + i, dry: 0.2, splatter: 0, letterSpacing: 0.1, pad: 4 }).toDataURL();
-      const kl = new Image();
-      kl.className = "kl";
-      kl.src = brushText(l, { size: 26, font: LATIN_FONT, weight: 400, color: "#e2d9ca", seed: 60 + i, dry: 0.25, splatter: 0, letterSpacing: 0.06, pad: 4 }).toDataURL();
-      keys.append(kc, kl);
+    onBindsChange(() => {
+      while (keys.childElementCount > 1) keys.lastElementChild!.remove(); // the rule stays
+      controls().forEach(([k, l], i) => {
+        const kc = new Image();
+        kc.className = "kc";
+        kc.src = brushText(k, { size: 26, font: LATIN_FONT, weight: 700, color: "#f1e9dc", seed: 40 + i, dry: 0.2, splatter: 0, letterSpacing: 0.1, pad: 4 }).toDataURL();
+        const kl = new Image();
+        kl.className = "kl";
+        kl.src = brushText(l, { size: 26, font: LATIN_FONT, weight: 400, color: "#e2d9ca", seed: 60 + i, dry: 0.25, splatter: 0, letterSpacing: 0.06, pad: 4 }).toDataURL();
+        keys.append(kc, kl);
+      });
     });
     const diff = el("div", "diff", this.title);
     DIFFS.forEach((d, i) => {
@@ -454,7 +461,7 @@ export class Hud {
       k.src = brushText(a.kanji, { size: 60, color: a.ink, seed: 130 + i, dry: 0.5, splatter: 0.1, pad: 6 }).toDataURL();
       const sweep = el("div", "sweep");
       const key = el("span", "key");
-      key.textContent = a.key;
+      onBindsChange(() => (key.textContent = keyLabel(`ability${i + 1}` as Bindable, 1)));
       root.append(ring, sweep, k, key);
       this.abEls.set(a.id, { root, sweep, ready: true, burn: false });
     });

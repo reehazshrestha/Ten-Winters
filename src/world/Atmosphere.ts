@@ -129,7 +129,8 @@ const blueMoonLook = (l: Look): Look => ({
 export class Atmosphere {
   time: TimeOfDay | "auto" = "auto";
   weather: Weather | "auto" = "auto";
-  private clock = 0;
+  // The automatic cycle starts somewhere different each visit.
+  private clock = Math.floor(Math.random() * CYCLE.length) * CYCLE_SECONDS;
   private readonly now: Sky;
   private first = true;
   private mood: Mood | null = null;
@@ -138,12 +139,12 @@ export class Atmosphere {
     this.now = structuredClone({ look: TIMES.night, ...WEATHER.snow });
   }
 
-  /** Story fight override: time, weather, snow fraction, wind multiplier and blue moon. */
+  /**
+   * Story fight flavour: snow fraction, wind multiplier and blue moon. Time of day and weather are
+   * never overridden, so menu, cutscenes and fights share one sky: the player's choice, or the cycle.
+   */
   setMood(mood: Mood | null): void {
-    const was = this.mood;
-    const same = was === mood || (!!was && !!mood && was.time === mood.time && was.weather === mood.weather && was.snow === mood.snow && was.wind === mood.wind && was.blueMoon === mood.blueMoon);
     this.mood = mood;
-    if (!same) this.first = true;
   }
 
   /** Eases toward the chosen preset and returns what to show this frame. */
@@ -151,19 +152,20 @@ export class Atmosphere {
     this.clock += dt;
     const step = CYCLE[Math.floor(this.clock / CYCLE_SECONDS) % CYCLE.length];
     const m = this.mood;
-    const baseLook = TIMES[m ? m.time : this.time === "auto" ? step.time : this.time];
-    const weather = m ? m.weather : this.weather === "auto" ? step.weather : this.weather;
+    const time = this.time === "auto" ? step.time : this.time;
+    const baseLook = TIMES[time];
+    const weather = this.weather === "auto" ? step.weather : this.weather;
     const baseW = WEATHER[weather];
     const w = m
       ? {
           ...baseW,
-          amount: m.snow !== undefined ? WEATHER.snow.amount * m.snow : baseW.amount,
+          amount: m.snow !== undefined && weather === "snow" ? WEATHER.snow.amount * m.snow : baseW.amount,
           wind: baseW.wind * (m.wind ?? 1),
         }
       : baseW;
-    const look = m?.blueMoon ? blueMoonLook(baseLook) : baseLook;
+    const look = m?.blueMoon && time === "night" ? blueMoonLook(baseLook) : baseLook;
     // A menu choice lands quickly; the automatic cycle turns slowly.
-    const k = this.first ? 1 : 1 - Math.exp(-dt * (m || this.time !== "auto" ? 2.5 : 0.25));
+    const k = this.first ? 1 : 1 - Math.exp(-dt * (this.time !== "auto" || this.weather !== "auto" ? 2.5 : 0.25));
     this.first = false;
     const out = this.now.look as unknown as Record<string, number | number[]>;
     const goal: Record<string, number | number[]> = {

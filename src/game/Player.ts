@@ -189,6 +189,9 @@ export class Player {
     this.setClip("idle", 0);
   }
 
+  /** Cutscenes force the sword trail on. */
+  showTrail = false;
+
   setClip(name: string, fade = 0.12, t0 = 0): void {
     this.clipNow = name;
     this.ch.play(name, fade, t0);
@@ -769,7 +772,7 @@ export class Player {
     this.ch.rig.yaw = this.yaw;
     this.ch.rig.vel.copy(this.vel);
     this.ch.step(dt, wind, t);
-    this.ch.trail.emitting = (this.state === "attack" || this.state === "airAttack") && !!this.swing && this.stateT > this.swing.t0 - 0.05 && this.stateT < this.swing.t1 + 0.04;
+    this.ch.trail.emitting = this.showTrail || (this.state === "attack" || this.state === "airAttack") && !!this.swing && this.stateT > this.swing.t0 - 0.05 && this.stateT < this.swing.t1 + 0.04;
   }
 }
 

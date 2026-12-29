@@ -12,6 +12,14 @@ export interface ActorPose {
   yaw: number;
   /** Logical body clip (idle, guard, finished, rise, ...). */
   clip: string;
+  /** Glide to this roof x / z over the shot. */
+  to?: [number, number];
+  /** Peak height of a leap made during the shot. */
+  hop?: number;
+  /** Clip to change to part-way (t = 0..1 of the shot): run in, then cut. */
+  then?: { clip: string; t: number };
+  /** Draw the sword trail. */
+  trail?: boolean;
 }
 
 export interface ShotCamera {
@@ -38,6 +46,10 @@ export interface ShotSpec {
   hideBoss?: boolean;
   black?: boolean;
   titleCard?: string;
+  /** Moments (0..1 of the shot) where the blades meet, or someone takes off or lands. */
+  beats?: { t: number; kind: "clash" | "swing" | "jump" | "land" }[];
+  /** Sky for this shot and the rest of its scene (default: the fight's own). */
+  sky?: { time: "night" | "dawn" | "day" | "dusk"; weather: "snow" | "clear" };
 }
 
 export interface SceneSpec {
@@ -57,7 +69,48 @@ const cam = (from: V3, to: V3, lookFrom: V3, lookTo: V3 = lookFrom, fovFrom?: nu
   fovTo,
 });
 
+const DAY = { time: "day", weather: "clear" } as const;
+
+/**
+ * Cold open: the last duel, seen before the story explains it. Ren against the general under a
+ * clear sky: stand-off, charge, blades, a leap, a lock, eyes, and both of them passing through.
+ */
+const DUEL: ShotSpec[] = [
+  { id: "D-1", dur: 2.8, sky: DAY, player: r(0, 4), boss: b(0, -4),
+    camera: cam([1.3, 1.9, 6.6], [0.9, 1.7, 5.8], [0, 1.3, -4], [0, 1.3, -4], 46, 42) },
+  { id: "D-2", dur: 1.3, sky: DAY, player: r(0, 4, "guard"), boss: { ...b(0, -4), to: [0, 1.6] },
+    camera: cam([1.6, 0.35, 0.5], [1.4, 0.4, 2.6], [0, 1.0, -2], [0, 1.2, 1.4], 58, 52) },
+  { id: "D-3", dur: 1.4, sky: DAY, player: { ...r(0, 3.3), to: [0, 2.2], then: { clip: "attack1", t: 0.3 }, trail: true }, boss: { ...b(0, 0.1), to: [0, 1.0], then: { clip: "overhead", t: 0.2 }, trail: true },
+    beats: [{ t: 0.05, kind: "swing" }, { t: 0.45, kind: "clash" }],
+    camera: cam([2.9, 1.2, 1.9], [2.3, 1.15, 1.8], [0, 1.25, 1.65], [0, 1.25, 1.65], 44, 40) },
+  { id: "D-4", dur: 1.5, sky: DAY, player: { ...r(0, 2.9, "jumpAtk"), to: [0, 0.5], hop: 1.7, trail: true }, boss: b(0, -0.6, "guard"),
+    beats: [{ t: 0.03, kind: "jump" }, { t: 0.62, kind: "clash" }, { t: 0.95, kind: "land" }],
+    camera: cam([3.1, 0.4, 1.4], [2.7, 0.5, 0.4], [0, 1.5, 1.4], [0, 1.2, 0.3], 54, 50) },
+  { id: "D-5", dur: 1.8, sky: DAY, player: { ...r(0, 0.9, "attack2"), trail: true }, boss: { ...b(0, -0.75, "combo"), trail: true },
+    beats: [{ t: 0.25, kind: "clash" }, { t: 0.55, kind: "clash" }, { t: 0.85, kind: "clash" }],
+    camera: cam([-2.6, 1.5, 1.8], [-2.3, 1.4, -0.9], [0, 1.3, 0.1], [0, 1.3, 0.1], 46, 42) },
+  { id: "D-6", dur: 1.4, sky: DAY, player: r(0, 2.4), boss: b(0, -2.4), hideBoss: true,
+    camera: cam([0.3, 1.42, 0.9], [0.18, 1.4, 1.15], [0, 1.39, 2.16], [0, 1.39, 2.16], 28, 24) },
+  { id: "D-7", dur: 1.2, sky: DAY, player: r(0, 2.4), boss: b(0, -2.4), hidePlayer: true,
+    camera: cam([0.35, 1.55, -0.5], [0.22, 1.56, -0.75], [0, 1.68, -2.14], [0, 1.68, -2.14], 32, 28) },
+  { id: "D-8", dur: 1.6, sky: DAY, player: { ...r(0.5, 3.2), to: [0.5, -2.6], then: { clip: "attack3", t: 0.3 }, trail: true }, boss: { ...b(-0.5, -3.2), to: [-0.5, 2.6], then: { clip: "overhead", t: 0.25 }, trail: true },
+    beats: [{ t: 0.05, kind: "swing" }, { t: 0.5, kind: "clash" }],
+    camera: cam([4.6, 0.6, 0.6], [4.0, 0.75, -0.4], [0, 1.15, 0], [0, 1.15, 0], 56, 50) },
+  { id: "D-9", dur: 2.6, sky: DAY, player: r(0.5, -2.6), boss: b(-0.5, 2.6, "guard", Math.PI),
+    camera: cam([2.6, 0.9, 5.0], [2.3, 1.2, 4.6], [0, 1.15, -0.6], [0, 1.15, -0.6], 46, 42) },
+];
+
+/**
+ * Ren's face. Ren looks toward -z, so the camera has to stand on the boss's side of Ren; a camera
+ * behind him films the back of a helmet while he talks.
+ */
+const face = (z: number, side = 0.45, dist = 1.3): ShotCamera => {
+  const head: V3 = [0, 1.38, z - 0.24];
+  return cam([side, 1.42, z - 0.24 - dist], [side * 0.75, 1.41, z - 0.24 - dist * 0.86], head, head, 32, 29);
+};
+
 const LIST: SceneSpec[] = [
+  { id: "C00D", shots: DUEL },
   {
     id: "C00",
     shots: [
@@ -81,8 +134,9 @@ const LIST: SceneSpec[] = [
         id: "C00-3",
         lines: ["c00_03"],
         player: r(0, 3.6),
+        boss: b(0, -2),
         hideBoss: true,
-        camera: cam([0.35, 0.85, 4.5], [0.25, 1.55, 4.25], [0, 0.85, 3.6], [0, 1.5, 3.6], 44, 40),
+        camera: face(3.6, 0.3, 1.5),
       },
       {
         id: "C00-4",
@@ -109,14 +163,14 @@ const LIST: SceneSpec[] = [
         lines: ["c01_02"],
         player: r(0, 3.4),
         boss: b(0, -1.5),
-        camera: cam([0.75, 1.5, 4.4], [0.6, 1.5, 4.1], [0, 1.45, 3.4], [0, 1.45, 3.4], 46, 44),
+        camera: face(3.4),
       },
       {
         id: "C01-3",
         lines: ["c01_03", "c01_04"],
         player: r(0, 3.4),
         boss: b(0, -1.5),
-        camera: cam([0.35, 1.5, 0.2], [0.25, 1.48, -0.05], [0, 1.45, -1.5], [0, 1.45, -1.5], 42, 38),
+        camera: cam([0.4, 1.68, 0.55], [0.3, 1.68, 0.3], [0, 1.68, -1.25], [0, 1.68, -1.25], 42, 38),
       },
       {
         id: "C01-4",
@@ -134,29 +188,29 @@ const LIST: SceneSpec[] = [
         id: "C02-1",
         lines: ["c02_01"],
         player: r(0, 1.5),
-        boss: b(0, -0.8, "finished"),
-        camera: cam([2.4, 1.35, 1.4], [2.0, 1.25, 1.0], [0, 0.85, -0.8], [0, 0.85, -0.8], 46, 44),
+        boss: b(0, -0.8, "staggerEnd"),
+        camera: cam([3.4, 1.35, 1.6], [3.0, 1.25, 1.2], [0, 0.9, 0.3], [0, 0.9, 0.3], 46, 44),
       },
       {
         id: "C02-2",
         lines: ["c02_02"],
         player: r(0, 1.5),
-        boss: b(0, -0.8, "finished"),
-        camera: cam([0.55, 1.5, 2.9], [0.42, 1.5, 2.65], [0, 1.45, 1.5], [0, 1.45, 1.5], 42, 40),
+        boss: b(0, -0.8, "staggerEnd"),
+        camera: face(1.5, 0.6, 1.2),
       },
       {
         id: "C02-3",
         lines: ["c02_03"],
         player: r(0, 1.5),
-        boss: b(0, -0.8, "finished"),
+        boss: b(0, -0.8, "staggerEnd"),
         camera: cam([0.8, 1.15, 0.9], [0.65, 1.05, 0.6], [0, 0.9, -0.8], [0, 0.9, -0.8], 44, 42),
       },
       {
         id: "C02-4",
         dur: 2.6,
         player: r(0, 1.5),
-        boss: b(0, -0.8, "finished"),
-        camera: cam([0.55, 1.15, 2.4], [0.42, 1.12, 2.25], [0, 1.05, 1.5], [0, 1.05, 1.5], 42, 40),
+        boss: b(0, -0.8, "staggerEnd"),
+        camera: face(1.5, -0.55, 1.15),
       },
     ],
   },
@@ -168,7 +222,7 @@ const LIST: SceneSpec[] = [
         lines: ["c03_01"],
         player: r(0, 3.0),
         boss: b(1.5, 0.4, "idle", -0.5),
-        camera: cam([2.9, 1.5, 1.4], [2.6, 1.45, 1.0], [1.5, 1.3, 0.4]),
+        camera: cam([0.9, 1.55, 2.9], [1.0, 1.52, 2.6], [1.45, 1.35, 0.5], [1.45, 1.35, 0.5], 46, 44),
       },
       {
         id: "C03-2",
@@ -182,14 +236,14 @@ const LIST: SceneSpec[] = [
         lines: ["c03_04"],
         player: r(0, 3.0),
         boss: b(1.5, 0.4, "idle", -0.5),
-        camera: cam([2.15, 1.65, 0.75], [2.0, 1.62, 0.55], [1.5, 1.55, 0.4], [1.5, 1.55, 0.4], 38, 36),
+        camera: cam([0.6, 1.72, 2.25], [0.72, 1.72, 2.05], [1.38, 1.7, 0.62], [1.38, 1.7, 0.62], 36, 32),
       },
       {
         id: "C03-4",
         lines: ["c03_05"],
         player: r(0, 3.0),
         boss: b(1.5, 0.4, "guard", -0.5),
-        camera: cam([2.6, 1.6, 1.2], [2.3, 1.5, 0.9], [1.4, 1.3, 0.4], [1.4, 1.3, 0.4], 46, 44),
+        camera: cam([0.5, 1.5, 2.7], [0.65, 1.5, 2.45], [1.4, 1.35, 0.5], [1.4, 1.35, 0.5], 44, 42),
       },
     ],
   },
@@ -200,22 +254,22 @@ const LIST: SceneSpec[] = [
         id: "C04-1",
         lines: ["c04_01"],
         player: r(0, 1.2),
-        boss: b(0, -1.0, "finished"),
+        boss: b(0, -1.0, "staggerEnd"),
         camera: cam([1.8, 1.4, 1.6], [1.4, 1.25, 1.2], [0, 0.95, -0.6], [0, 0.95, -0.6], 46, 44),
       },
       {
         id: "C04-2",
         lines: ["c04_02"],
         player: r(0, 1.2),
-        boss: b(0, -1.0, "finished"),
-        camera: cam([0.4, 1.4, 2.0], [0.25, 1.35, 1.85], [0, 1.25, 1.2], [0, 1.25, 1.2], 40, 36),
+        boss: b(0, -1.0, "staggerEnd"),
+        camera: face(1.2, 0.6, 1.2),
       },
       {
         id: "C04-3",
         lines: ["c04_03", "c04_04"],
         player: r(0, 1.2),
-        boss: b(0, -1.0, "finished"),
-        camera: cam([0.5, 1.5, 2.4], [0.38, 1.5, 2.2], [0, 1.45, 1.2], [0, 1.45, 1.2], 42, 40),
+        boss: b(0, -1.0, "staggerEnd"),
+        camera: face(1.2, -0.55, 1.2),
       },
     ],
   },
@@ -241,7 +295,7 @@ const LIST: SceneSpec[] = [
         lines: ["c05_04"],
         player: r(0, 4.2),
         boss: b(0, -2.2),
-        camera: cam([0.6, 1.5, 5.0], [0.5, 1.5, 4.6], [0, 1.45, 4.2], [0, 1.45, 4.2], 44, 42),
+        camera: face(4.2),
       },
       {
         id: "C05-4",
@@ -259,7 +313,7 @@ const LIST: SceneSpec[] = [
         id: "C06-1",
         lines: ["c06_01"],
         player: r(0, 2.2),
-        boss: b(0, -1.8, "finished"),
+        boss: b(0, -1.8, "staggerEnd"),
         camera: cam([1.9, 1.25, 0.4], [1.6, 1.15, 0.0], [0, 0.95, -1.8], [0, 0.95, -1.8], 46, 44),
       },
       {
@@ -278,7 +332,7 @@ const LIST: SceneSpec[] = [
         id: "C07-1",
         lines: ["c07_01", "c07_02"],
         player: r(0, 1.6),
-        boss: b(0, -1.4, "finished"),
+        boss: b(0, -1.4, "staggerEnd"),
         camera: cam([2.3, 1.3, 1.2], [1.8, 1.2, 0.6], [0, 0.9, -0.8], [0, 0.9, -0.8], 46, 44),
       },
     ],
@@ -296,9 +350,9 @@ const LIST: SceneSpec[] = [
       {
         id: "C08A-2",
         dur: 4.2,
-        player: r(0.8, -11.2),
+        player: r(0.8, -9.9),
         hideBoss: true,
-        camera: cam([1.5, 1.5, -9.0], [0.6, 1.6, -10.3], [-1.5, 2.2, -14], [-1.5, 2.3, -14], 50, 52),
+        camera: cam([2.4, 1.8, -7.0], [1.9, 1.85, -7.8], [0, 1.6, -12], [0, 1.7, -12], 50, 48),
       },
     ],
   },
@@ -309,15 +363,15 @@ const LIST: SceneSpec[] = [
         id: "C08B-1",
         lines: ["c08b_01"],
         player: r(0, 1.4),
-        boss: b(0, -1.2, "finished"),
-        camera: cam([1.8, 1.45, 0.8], [1.5, 1.35, 0.2], [0, 1.1, -1.2], [0, 1.1, -1.2], 46, 44),
+        boss: b(0, -1.2, "dead"),
+        camera: cam([2.4, 1.7, 0.8], [2.0, 1.5, 0.3], [0, 0.5, -0.6], [0, 0.5, -0.6], 48, 46),
       },
       {
         id: "C08B-2",
         lines: ["c08b_02"],
-        player: r(0, -10.5),
+        player: r(0, -9.8),
         hideBoss: true,
-        camera: cam([2.2, 1.6, -7.5], [1.2, 1.8, -8.8], [-1.2, 2.1, -14], [-1.2, 2.1, -14], 50, 52),
+        camera: cam([1.7, 1.75, -6.8], [1.2, 1.85, -7.7], [-0.4, 1.6, -12], [-0.4, 1.7, -12], 50, 48),
       },
     ],
   },

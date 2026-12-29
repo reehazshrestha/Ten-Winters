@@ -61,7 +61,7 @@ export const JINPACHI: BossProfile = {
   body: { height: 1.04, noHelmet: true, noMenpo: true, noCape: true, tint: [0.85, 0.6, 0.42] },
   arena: { time: "dusk", weather: "clear", snow: 0.25, wind: 0.6, lanternsOut: false },
   teach: {
-    overhead: "Tap right mouse as it lands",
+    overhead: "Tap {block} as it lands",
     thrust: "危 — perilous: cannot be blocked. Deflect or step into it",
   },
   longIdle: true,

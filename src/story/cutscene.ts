@@ -52,7 +52,7 @@ const CSS = `
 #scene .titlecard.on{opacity:1}
 #scene .sub{position:absolute;left:50%;bottom:4.5vh;transform:translateX(-50%);width:min(780px,84vw);text-align:center}
 #scene .sub.empty{visibility:hidden}
-#scene .who{font-size:13px;letter-spacing:.3em;color:#c8955c;margin-bottom:6px}
+#scene .who{font-size:14px;letter-spacing:.3em;color:#f0b470;margin-bottom:6px;text-shadow:0 1px 3px #000,0 0 8px #000,0 0 14px #000}
 #scene .text{font-size:clamp(17px,2.5vw,27px);line-height:1.35;text-shadow:0 2px 8px #000,0 0 16px #000}
 #scene .skip{position:absolute;right:3vw;bottom:2.2vh;font-size:12px;letter-spacing:.14em;color:#bdb3a6;opacity:.6;text-align:right}
 #scene .skip i{display:block;height:2px;width:0%;margin-top:4px;margin-left:auto;background:#c0261a}
@@ -194,6 +194,7 @@ export class CutscenePlayer {
     }
     this.t += dt;
     this.shotT += dt;
+    if (this.shot) this.game.moveCutscene(this.shot, this.shotT, this.shot.dur ?? 2);
     if (this.phase === "line") {
       if (this.t >= this.lineDur) {
         const ids = this.shot?.lines ?? [];

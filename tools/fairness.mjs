@@ -164,7 +164,7 @@ const result = await page.evaluate(() => {
 let story = { ok: false, reason: "not run" };
 try {
   await page.evaluate(() => {
-    localStorage.setItem("ten-winters.story", JSON.stringify({ version: 1, chapter: 0, seen: ["C00", "C01"] }));
+    localStorage.setItem("ten-winters.story", JSON.stringify({ version: 1, chapter: 0, seen: ["C00D", "C00", "C01"] }));
   });
   await page.reload({ waitUntil: "load" });
   await page.waitForFunction(() => window.__duel && window.__duel.ready, null, { timeout: 60000 });
@@ -212,7 +212,7 @@ for (const [id, r] of Object.entries(result.profiles)) {
   report(lucky <= 1 && realLoss >= 2, `${id}: can beat a masher (mashing loses; at most one lucky win in five)`, pfmt(r.masher));
 }
 report(result.retry.ok, "story: retry after defeat restarts the same boss fight", JSON.stringify(result.retry));
-report(story.ok, "story: continue with C00/C01 seen skips them and starts Jinpachi", JSON.stringify(story));
+report(story.ok, "story: continue with the opening scenes seen skips them and starts Jinpachi", JSON.stringify(story));
 if (errors.length) {
   console.log("ERRORS:\n" + errors.join("\n"));
   fails++;

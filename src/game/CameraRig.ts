@@ -9,7 +9,7 @@ import { clamp, damp, lerp, smooth } from "../core/math";
 import { ARENA_HALF, RIDGE_Z } from "../world/Arena";
 import type { ShotCamera } from "../story/shots";
 
-export type CamMode = "title" | "intro" | "lock" | "free" | "finisher" | "revive" | "death" | "victory" | "shot";
+export type CamMode = "title" | "intro" | "lock" | "free" | "finisher" | "revive" | "surge" | "death" | "victory" | "shot";
 
 /** Where the keep stands on the horizon (the title shot looks at it). */
 const KEEP_X = -3.5;
@@ -25,6 +25,9 @@ export class CameraRig {
   pitch = 0.18;
   trauma = 0;
   fovPunch = 0;
+  /** Sprinting: the lens opens a little so the roof rushes past. */
+  sprint = false;
+  private sprintK = 0;
   private t = 0;
   private modeT = 0;
   private readonly from = new THREE.Vector3();
@@ -251,6 +254,19 @@ export class CameraRig {
       L.y = lerp(0.78, 1.15, u);
       rate = this.modeT < 0.05 ? 1000 : 3.4;
       lookRate = this.modeT < 0.05 ? 1000 : 4.2;
+    } else if (this.mode === "surge") {
+      // Power-up: swing round in front of Ren, from the blade at his hip up to his face.
+      const ax = _v.subVectors(boss, player).setY(0);
+      if (ax.lengthSq() < 1e-4) ax.set(0, 0, 1);
+      ax.normalize();
+      const side = _w.set(-ax.z, 0, ax.x);
+      const u = smooth(clamp(this.modeT / 2.0, 0, 1));
+      P.copy(player).addScaledVector(ax, lerp(2.5, 1.45, u)).addScaledVector(side, lerp(1.7, -0.55, u));
+      P.y = lerp(0.4, 1.5, u);
+      L.copy(playerChest);
+      L.y = lerp(0.85, 1.4, u);
+      rate = this.modeT < 0.05 ? 1000 : 8;
+      lookRate = this.modeT < 0.05 ? 1000 : 9;
     } else if (this.mode === "victory") {
       // Wide, low two-shot that slowly drifts round, framed against the keep and the sun.
       const mid = _w.lerpVectors(player, boss, 0.45);
@@ -318,7 +334,8 @@ export class CameraRig {
     this.cam.position.z += n(41, 3) * s * 0.22;
     this.cam.lookAt(this.look);
     this.cam.rotateZ(n(37, 4) * s * 0.06);
-    const fov = (this.mode === "shot" ? this.shotFov : this.baseFov) - this.fovPunch * 6;
+    this.sprintK += ((this.sprint && this.mode !== "shot" ? 1 : 0) - this.sprintK) * (1 - Math.exp(-dt * 5));
+    const fov = (this.mode === "shot" ? this.shotFov : this.baseFov) - this.fovPunch * 6 + this.sprintK * 7;
     if (Math.abs(this.cam.fov - fov) > 0.01) {
       this.cam.fov = fov;
       this.cam.updateProjectionMatrix();

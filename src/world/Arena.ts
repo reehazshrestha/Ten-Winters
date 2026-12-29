@@ -29,7 +29,7 @@ export const ARENA_HALF = 11.2;
 export const RIDGE_Z = -13.2;
 
 /** Highest the duelling floor may stand above the gameplay ground (y = 0). */
-const FLOOR_MAX = 0.02;
+const FLOOR_MAX = 0.0;
 
 /**
  * Fighters stand at y = 0, but tile crowns and snow drifts rise up to ~14 cm, swallowing their
@@ -570,6 +570,31 @@ export class Arena {
       if (L.light) L.light.visible = this.lanternsOn && !on;
       L.mat.emissiveIntensity = on ? 0 : LANTERN.paper;
     }
+  }
+
+  private tight = false;
+
+  /**
+   * Close shadows: shrink the sun's shadow box to the fight and move it with the fighters, so the
+   * same map gives over twice the detail where the camera looks. Snapped to a coarse grid so the
+   * edges do not shimmer as it moves. Off: one box over the whole roof.
+   */
+  focusShadows(on: boolean, x: number, z: number): void {
+    if (!on && !this.tight) return;
+    this.tight = on;
+    const half = on ? 8 : 17;
+    const sc = this.sun.shadow.camera;
+    if (sc.right !== half) {
+      sc.left = sc.bottom = -half;
+      sc.right = sc.top = half;
+      sc.updateProjectionMatrix();
+    }
+    const step = 0.5;
+    const tx = on ? Math.round(x / step) * step : 0;
+    const tz = on ? Math.round(z / step) * step : 0;
+    this.sun.target.position.set(tx, 0, tz);
+    this.sun.target.updateMatrixWorld();
+    this.sun.position.copy(LIGHT_DIR).multiplyScalar(40).add(this.sun.target.position);
   }
 
   /** Settings menu: shadow map size (0 = off) and the lantern point lights. */

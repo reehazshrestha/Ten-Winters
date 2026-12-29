@@ -9,6 +9,7 @@
  * already held when the prompt was armed is ignored until released.
  */
 import { DIFFICULTY } from "../game/difficulty";
+import { actionFor, binds, type Bindable } from "./bindings";
 
 export type Action = "attack" | "block" | "dodge" | "jump" | "lock" | "heal" | "ability1" | "ability2" | "ability3";
 export type PromptKey = "confirm" | "back";
@@ -18,7 +19,6 @@ export type PromptKey = "confirm" | "back";
  * 1-3), modifiers, OS / lock keys, function keys.
  */
 const NOT_ANY = /^(KeyM|Key[AD]|Arrow(Left|Right)|(Digit|Numpad)[1-3]|Shift(Left|Right)|Control(Left|Right)|Alt(Left|Right)|Meta(Left|Right)|OS(Left|Right)|CapsLock|NumLock|ScrollLock|ContextMenu|Tab|PrintScreen|F\d+)$/;
-const MOUSE_ACTION: Record<number, Action | undefined> = { 0: "attack", 1: "lock", 2: "block" };
 
 export class Input {
   readonly keys = new Set<string>();
@@ -49,20 +49,12 @@ export class Input {
       this.keys.add(e.code);
       this.onKeyDown?.(e.code);
       this.promptPress(e.code);
-      const a = this.keyAction(e.code);
-      if (a) this.press(a, e.code);
-      // F: parry. A guard tap that doesn't stay up: the same deflect window (and the same
-      // anti-mash rule) as a right-click press, but no held block behind it.
-      if (e.code === "KeyF") {
-        this.press("block", "KeyF");
-        this.release("block", "KeyF");
-      }
+      if (this.bound(e.code, true)) e.preventDefault();
     });
     window.addEventListener("keyup", (e) => {
       this.keys.delete(e.code);
       this.prompt?.stale.delete(e.code);
-      const a = this.keyAction(e.code);
-      if (a) this.release(a, e.code);
+      this.bound(e.code, false);
     });
     window.addEventListener("blur", () => this.releaseAll());
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -91,18 +83,13 @@ export class Input {
       const src = `Mouse${e.button}`;
       this.keys.add(src);
       this.promptPress(src);
-      const a = MOUSE_ACTION[e.button];
-      if (a) {
-        e.preventDefault();
-        this.press(a, src);
-      }
+      if (this.bound(src, true)) e.preventDefault();
     });
     window.addEventListener("mouseup", (e) => {
       const src = `Mouse${e.button}`;
       this.keys.delete(src);
       this.prompt?.stale.delete(src);
-      const a = MOUSE_ACTION[e.button];
-      if (a) this.release(a, src);
+      this.bound(src, false);
     });
     window.addEventListener("mousemove", (e) => {
       if (document.pointerLockElement === canvas) {
@@ -115,35 +102,22 @@ export class Input {
     });
   }
 
-  private keyAction(code: string): Action | null {
-    switch (code) {
-      case "KeyJ":
-        return "attack";
-      case "KeyK":
-      case "KeyL":
-        return "block";
-      case "ShiftLeft":
-      case "ShiftRight":
-        return "dodge";
-      case "Space":
-        return "jump";
-      case "KeyQ":
-      case "Tab":
-        return "lock";
-      case "KeyR":
-        return "heal";
-      // Abilities. Ctrl is deliberately unbound (Ctrl+W closes the tab).
-      case "Digit1":
-      case "Numpad1":
-        return "ability1";
-      case "Digit2":
-      case "Numpad2":
-        return "ability2";
-      case "Digit3":
-      case "Numpad3":
-        return "ability3";
+  /** A bound key or button went down or up. Movement is read from `keys` in axis(). */
+  private bound(code: string, down: boolean): boolean {
+    const a = actionFor(code);
+    if (!a) return false;
+    // Parry is a guard tap that doesn't stay up: the same deflect window (and the same anti-mash
+    // rule) as a guard press, but no held block behind it.
+    if (a === "parry") {
+      if (down) {
+        this.press("block", code);
+        this.release("block", code);
+      }
+    } else if (a !== "forward" && a !== "back" && a !== "left" && a !== "right") {
+      if (down) this.press(a, code);
+      else this.release(a, code);
     }
-    return null;
+    return true;
   }
 
   // ------------------------------------------------------------------ prompts
@@ -311,10 +285,11 @@ export class Input {
     if (this.botAxis) return this.botAxis;
     let x = this.touchAxis.x;
     let y = this.touchAxis.y;
-    if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) y += 1;
-    if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) y -= 1;
-    if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) x += 1;
-    if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) x -= 1;
+    const down = (a: Bindable) => binds[a].some((c) => this.keys.has(c));
+    if (down("forward")) y += 1;
+    if (down("back")) y -= 1;
+    if (down("right")) x += 1;
+    if (down("left")) x -= 1;
     const l = Math.hypot(x, y);
     if (l > 1) {
       x /= l;

@@ -8,6 +8,14 @@ A samurai named Ren comes back to the castle gate that stayed shut ten winters a
 
 Desktop Chrome or Edge with keyboard and mouse; phones and tablets with on-screen touch controls.
 
+## Screenshots
+
+| | |
+|---|---|
+| ![Title screen](docs/screenshots/title.jpg) | ![Duel](docs/screenshots/duel.jpg) |
+| ![Opening cutscene](docs/screenshots/cutscene.jpg) | ![Story dialogue](docs/screenshots/story.jpg) |
+| ![Sunset fight](docs/screenshots/dusk.jpg) | ![Key mapping](docs/screenshots/controls.jpg) |
+
 ## Run
 
 ```bash
@@ -19,16 +27,20 @@ npm run dev
 
 ## Controls
 
+Defaults below. Keys and mouse buttons can be changed in **Settings → Controls**; the on-screen hints follow your mapping.
+
 | Key | Action |
 |---|---|
 | LMB / J | strike, hold for a charged cut |
 | RMB / K | guard, tap on impact to deflect |
+| F | parry |
 | Shift | step, sprint |
 | Space | jump |
 | WASD, mouse, Q | move, look, lock on |
 | R | gourd |
 | 1, 2, 3 | abilities |
 | O | settings |
+| M | mute |
 
 On a phone or tablet the touch overlay appears in the fight: left stick moves, drag the open screen to look, the right buttons strike (hold for a charged cut), guard (tap on impact to deflect), dodge and jump, with a small row for heal, lock-on and abilities. Tap the screen to confirm prompts. Use `?touch=1` to force the touch overlay on a desktop, or `?touch=0` to turn it off.
 
@@ -36,7 +48,7 @@ On a phone or tablet the touch overlay appears in the fight: left stick moves, d
 
 - **Code:** MIT, see `LICENSE`.
 - **Hero model:** Grab3D's "Samurai" (CC0 1.0, AI-assisted; licence in `assets_src/samurai-grab3d-LICENSE.txt`), simplified and driven by the game's animation clips.
-- **Boss model and animation clips:** Mixamo (Adobe), used under Mixamo's royalty-free terms; see `assets/source/LICENSES.md`.
+- **Boss model and animation clips, and the hero's sword, dodge and death motion capture:** Mixamo (Adobe), used under Mixamo's royalty-free terms; see `assets/source/LICENSES.md`.
 - **Story voices:** generated offline with Kokoro-82M (Apache 2.0, preset voices); full voice list in `public/audio/CREDITS.md`.
 - **Recorded sound effects:** CC0 1.0 recordings by StarNinjas, Kenney, artisticdude, Corsica_S and Vehicle; sources and processing in `docs/CREDITS.md` and `public/audio/CREDITS.md`.
 - **Music and combat synth:** synthesised in the browser in `src/audio/`. The optional licensed "Sirens" track is not included; put a licensed file in `public/assets/music/` to use it (see that folder's README).

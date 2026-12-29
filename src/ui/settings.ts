@@ -4,7 +4,7 @@
  */
 import type { Game } from "../game/Game";
 import type { TimeOfDay, Weather } from "../world/Atmosphere";
-import { CONTROLS } from "./Hud";
+import { BINDABLE, type Bindable, binds, codeName, rebind, resetBinds } from "../core/bindings";
 
 export interface Settings {
   preset: "auto" | "low" | "medium" | "high" | "ultra" | "custom";
@@ -17,6 +17,10 @@ export interface Settings {
   godRays: boolean;
   film: boolean;
   lanterns: boolean;
+  foliage: boolean;
+  motionBlur: boolean;
+  reflections: boolean;
+  sharpShadows: boolean;
   snow: number;
   brightness: number;
   shake: number;
@@ -29,20 +33,22 @@ export interface Settings {
   weather: Weather | "auto";
 }
 
-type Graphics = Pick<Settings, "resolution" | "smaa" | "shadows" | "ao" | "bloom" | "godRays" | "film" | "lanterns" | "snow">;
+type Graphics = Pick<Settings, "resolution" | "smaa" | "shadows" | "ao" | "bloom" | "godRays" | "film" | "lanterns" | "snow" | "foliage" | "motionBlur" | "reflections" | "sharpShadows">;
 
 export const PRESETS: Record<"low" | "medium" | "high" | "ultra", Graphics> = {
-  low: { resolution: 0, smaa: "low", shadows: 1024, ao: false, bloom: true, godRays: false, film: false, lanterns: false, snow: 0.35 },
-  medium: { resolution: 0, smaa: "medium", shadows: 1024, ao: false, bloom: true, godRays: true, film: true, lanterns: true, snow: 0.7 },
-  high: { resolution: 0, smaa: "medium", shadows: 2048, ao: true, bloom: true, godRays: true, film: true, lanterns: true, snow: 1 },
-  ultra: { resolution: 1.25, smaa: "high", shadows: 4096, ao: true, bloom: true, godRays: true, film: true, lanterns: true, snow: 1 },
+  low: { resolution: 0, smaa: "low", shadows: 1024, ao: false, bloom: true, godRays: false, film: false, lanterns: false, snow: 0.35, foliage: false, motionBlur: false, reflections: false, sharpShadows: true },
+  medium: { resolution: 0, smaa: "medium", shadows: 1024, ao: false, bloom: true, godRays: true, film: true, lanterns: true, snow: 0.7, foliage: true, motionBlur: true, reflections: true, sharpShadows: true },
+  high: { resolution: 0, smaa: "medium", shadows: 2048, ao: true, bloom: true, godRays: true, film: true, lanterns: true, snow: 1, foliage: true, motionBlur: true, reflections: true, sharpShadows: true },
+  ultra: { resolution: 1.25, smaa: "high", shadows: 4096, ao: true, bloom: true, godRays: true, film: true, lanterns: true, snow: 1, foliage: true, motionBlur: true, reflections: true, sharpShadows: true },
 };
 
 const KEY = "ten-winters.settings";
 
 /** Starting preset from what the browser says about the GPU; the player can override it. */
 export function detectPreset(renderer: string): "low" | "medium" | "high" {
-  if (/swiftshader|llvmpipe|software|mali|adreno|powervr/i.test(renderer)) return "low";
+  // Phones and tablets (a finger is the main pointer) and older or entry-level graphics start low.
+  if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) return "low";
+  if (/swiftshader|llvmpipe|software|mali|adreno|powervr|intel.*u?hd graphics|radeon\(tm\) graphics|vega [3-8]\b/i.test(renderer)) return "low";
   if (/rtx|radeon rx|apple m\d|arc a\d|geforce gtx 1[0-9]{3}/i.test(renderer)) return "high";
   return "medium";
 }
@@ -81,6 +87,10 @@ const TABS: { name: string; rows: Row[] }[] = [
       { k: "bloom", label: "Glow", help: "Halo around bright lights and sparks.", options: ON_OFF },
       { k: "godRays", label: "Moon rays", help: "Light shafts from the moon.", options: ON_OFF },
       { k: "film", label: "Film effects", help: "Grain and lens effects.", options: ON_OFF },
+      { k: "sharpShadows", label: "Close shadows", help: "Puts all shadow detail around the fight.", options: ON_OFF },
+      { k: "reflections", label: "Wet reflections", help: "The roof mirrors lanterns and fighters in rain.", options: ON_OFF },
+      { k: "motionBlur", label: "Motion blur", help: "Smears the picture when the camera moves fast.", options: ON_OFF },
+      { k: "foliage", label: "Grass and leaves", help: "Dead grass in the snow and drifting maple leaves.", options: ON_OFF },
       { k: "snow", label: "Snowfall", help: "How many snowflakes are drawn.", min: 0.1, max: 1 },
     ],
   },
@@ -134,8 +144,9 @@ const CSS = `
 #settings input[type=range]{flex:1;accent-color:#c0261a}
 #settings .val output{width:48px;text-align:right;font-size:14px;color:#c8955c}
 #settings .help{min-height:2.8em;max-width:760px;margin:1.2vh 0;color:#a89f93;font-size:14px;font-style:italic}
-#settings .binds{display:grid;grid-template-columns:auto 1fr;gap:4px 18px;margin:2vh 16px;font-size:14px}
-#settings .binds b{color:#c8955c;font-weight:400}
+#settings .binds{display:grid;grid-template-columns:1fr 250px;gap:4px 18px;align-items:center;margin:2vh 16px;font-size:14px}
+#settings .binds button{background:none;border:1px solid rgba(236,226,214,.18);color:#c8955c;font:14px Georgia,serif;padding:5px 10px;cursor:pointer}
+#settings .binds button:hover,#settings .binds button.on{border-color:#c0261a;color:#fff}
 #settings footer{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:12px;color:#8f877d}
 #settings footer button{background:none;border:1px solid rgba(236,226,214,.25);color:#ece2d6;font:13px Georgia,serif;letter-spacing:.1em;padding:7px 16px;cursor:pointer}
 #settings footer button:hover{border-color:#c0261a;background:rgba(192,38,26,.2)}
@@ -167,6 +178,14 @@ export function mountSettings(game: Game): { open(): void } {
 
   let tab = 0;
   let row = 0;
+  /** The action waiting for its new key, if any. */
+  let listening: Bindable | null = null;
+  let boundAt = 0;
+  const redrawBinds = () => {
+    const top = panel.querySelector(".list")!.scrollTop;
+    draw();
+    panel.querySelector(".list")!.scrollTop = top;
+  };
 
   const label = (r: Extract<Row, { options: unknown }>) => {
     const text = r.options.find(([v]) => v === s[r.k])?.[1] ?? String(s[r.k]);
@@ -186,7 +205,7 @@ export function mountSettings(game: Game): { open(): void } {
               : `<input type="range" min="${r.min}" max="${r.max}" step="0.05" value="${s[r.k]}"><output>${Math.round(Number(s[r.k]) * 100)}%</output>`
           }</div></div>`,
       )
-      .join("")}${TABS[tab].name === "Controls" ? `<div class="binds">${CONTROLS.map(([k, l]) => `<b>${k}</b><span>${l}</span>`).join("")}</div>` : ""}</div>
+      .join("")}${TABS[tab].name === "Controls" ? `<div class="binds">${BINDABLE.map(([a, l]) => `<span>${l}</span><button data-bind="${a}" class="${a === listening ? "on" : ""}">${a === listening ? "Press a key or button…" : binds[a].map(codeName).join("  /  ")}</button>`).join("")}</div>` : ""}</div>
 <div class="help">${rows[row].help}</div>
 <footer><button data-a="close">Back</button><button data-a="reset">Reset to default</button><button data-a="full">Full screen</button><span>↑↓ select · ←→ change · Q / E tab · Esc back</span></footer>`;
   };
@@ -225,6 +244,7 @@ export function mountSettings(game: Game): { open(): void } {
   let open = false;
   const toggle = (next = !open) => {
     open = next;
+    listening = null;
     panel.classList.toggle("open", open);
     if (open) {
       row = 0;
@@ -249,13 +269,22 @@ export function mountSettings(game: Game): { open(): void } {
   panel.addEventListener("click", (e) => {
     const el = e.target as HTMLElement;
     const line = el.closest<HTMLElement>(".row");
-    if (el.dataset.tab) goTab(Number(el.dataset.tab));
+    if (el.dataset.bind) {
+      // A mouse button just bound also produces a click: don't start listening again from it.
+      if (performance.now() - boundAt < 300) return;
+      listening = el.dataset.bind as Bindable;
+      redrawBinds();
+    } else if (el.dataset.tab) {
+      listening = null;
+      goTab(Number(el.dataset.tab));
+    }
     else if (el.dataset.step && line) {
       row = Number(line.dataset.row);
       step(Number(el.dataset.step));
     } else if (el.dataset.a === "close") toggle(false);
     else if (el.dataset.a === "reset") {
       s = defaults(renderer);
+      resetBinds();
       apply();
       draw();
     } else if (el.dataset.a === "full") void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
@@ -276,6 +305,15 @@ export function mountSettings(game: Game): { open(): void } {
         }
         // Stop the other menus' capture handlers too.
         e.stopImmediatePropagation();
+        if (listening && (type === "keydown" || type === "mousedown")) {
+          e.preventDefault();
+          const c = type === "keydown" ? code : `Mouse${(e as MouseEvent).button}`;
+          if (c !== "Escape" && !rebind(listening, c)) return; // reserved: keep waiting
+          if (type === "mousedown") boundAt = performance.now();
+          listening = null;
+          redrawBinds();
+          return;
+        }
         if (type !== "keydown") return;
         e.preventDefault();
         const n = TABS[tab].rows.length;
@@ -294,5 +332,11 @@ export function mountSettings(game: Game): { open(): void } {
     fps.textContent = s.showFps ? `${Math.round(game.fps)} fps · ${game.renderSize}` : "";
   }, 500);
   apply();
+  // On Auto, a machine that still can't keep up at the smallest picture drops to Low for this visit.
+  game.onTooSlow = () => {
+    if (s.preset !== "auto") return;
+    Object.assign(s, PRESETS.low);
+    game.applySettings(s);
+  };
   return { open: () => toggle(true) };
 }

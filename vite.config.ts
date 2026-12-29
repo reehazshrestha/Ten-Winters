@@ -58,7 +58,9 @@ function charAssets(): Plugin {
 export default defineConfig({
   base,
   plugins: [charAssets()],
-  server: { port: 5411, strictPort: true, open: false },
+  // Python virtualenvs for the voice tools hold tens of thousands of files: watching them runs out
+  // of Linux file watchers.
+  server: { port: 5411, strictPort: true, open: false, watch: { ignored: ["**/.venv*/**"] } },
   preview: { port: 5410, strictPort: true, open: false },
   build: { target: "es2022", sourcemap: false, chunkSizeWarningLimit: 1200 },
 });

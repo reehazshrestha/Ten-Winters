@@ -35,6 +35,11 @@ export class Track {
     const dest = this.dest;
     if (!buffer || !dest) return false;
     if ((this.playing?.mode ?? null) === mode) return mode !== null;
+    // One continuous song: going into or out of a cutscene never starts it again.
+    if (mode && this.playing) {
+      this.playing.mode = mode;
+      return true;
+    }
     const ctx = dest.context;
     const t = ctx.currentTime;
     if (this.playing) {
@@ -52,7 +57,7 @@ export class Track {
     const gain = ctx.createGain();
     gain.gain.value = 0;
     // The music bus is mixed for a quiet synth score; a mastered recording needs a little lift.
-    gain.gain.setTargetAtTime(1.8, t, 0.5);
+    gain.gain.setTargetAtTime(2.2, t, 0.5);
     src.connect(gain).connect(dest);
     src.start(t, src.loopStart);
     this.playing = { mode, src, gain };

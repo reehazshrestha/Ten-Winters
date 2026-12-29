@@ -146,33 +146,33 @@ export function box(x: number, y: number, z: number, mat: THREE.Material): THREE
  */
 export function katana(tsuba: number, blade: number, opts: { tsukaColor: string; tsubaGold?: boolean; sori?: number }): THREE.Group {
   const g = new THREE.Group();
-  const N = 28;
-  const W = 0.032;
-  const T = 0.0075;
+  const N = 64;
+  const W = 0.038;
+  const T = 0.0095;
   const sori = opts.sori ?? 0.022;
   const pos: number[] = [];
   const col: number[] = [];
   const idx: number[] = [];
-  // Four faces: edge-right, right-spine, spine-left, left-edge (flat shaded strips).
+  // Each side: a bright tempered edge with a wavy hamon, the grey body, a dark ridge (shinogi) and
+  // the polished flat up to the spine. Flat-shaded strips, so every line catches light on its own.
   const cross = (u: number): [number, number][] => {
     const taper = 1 - u * 0.28;
     const kissaki = u > 0.93 ? (u - 0.93) / 0.07 : 0;
     const w = W * taper * (1 - kissaki * 0.98);
     const t = T * taper * (1 - kissaki * 0.9);
+    const hamon = w * (0.2 + 0.07 * Math.sin(u * 70) + 0.035 * Math.sin(u * 173));
     return [
       [0, w * 0.55],
-      [t / 2, -w * 0.05],
-      [0, -w * 0.45],
-      [-t / 2, -w * 0.05],
+      [t * 0.3, hamon],
+      [t / 2, -w * 0.12],
+      [t * 0.18, -w * 0.45],
+      [-t * 0.18, -w * 0.45],
+      [-t / 2, -w * 0.12],
+      [-t * 0.3, hamon],
     ];
   };
-  const faceCol = [
-    [1.0, 1.0, 1.04],
-    [0.72, 0.74, 0.8],
-    [0.6, 0.62, 0.68],
-    [0.72, 0.74, 0.8],
-  ];
-  for (let f = 0; f < 4; f++) {
+  const shade = [1.15, 0.62, 0.95, 0.4, 0.95, 0.62, 1.15];
+  for (let f = 0; f < 7; f++) {
     const base = pos.length / 3;
     for (let i = 0; i <= N; i++) {
       const u = i / N;
@@ -180,11 +180,10 @@ export function katana(tsuba: number, blade: number, opts: { tsukaColor: string;
       const zc = -sori * u * u;
       const cs = cross(u);
       const a = cs[f];
-      const b = cs[(f + 1) % 4];
+      const b = cs[(f + 1) % 7];
       pos.push(a[0], y, zc + a[1], b[0], y, zc + b[1]);
-      const c = faceCol[f];
-      const hamon = f === 0 || f === 3 ? 1 : 0.95;
-      col.push(c[0] * hamon, c[1] * hamon, c[2] * hamon, c[0], c[1], c[2]);
+      const c = shade[f];
+      col.push(c, c, c * 1.05, c, c, c * 1.05);
       if (i < N) {
         const k = base + i * 2;
         idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
@@ -199,8 +198,9 @@ export function katana(tsuba: number, blade: number, opts: { tsukaColor: string;
   const steel = new THREE.MeshStandardMaterial({
     color: 0xe4e8ef,
     metalness: 1,
-    roughness: 0.2,
+    roughness: 0.16,
     vertexColors: true,
+    flatShading: true,
     side: THREE.DoubleSide,
     envMapIntensity: 1.6,
   });
@@ -226,6 +226,16 @@ export function katana(tsuba: number, blade: number, opts: { tsukaColor: string;
   tsubaG.scale.set(0.9, 1, 1.05);
   tsubaG.position.y = tsuba - 0.002;
   g.add(tsubaG);
+  // Silk wrap crossing the grip in diamonds.
+  const cord = std({ color: 0x14100f, roughness: 0.75 }, 0.6);
+  for (let i = 0; i < 7; i++)
+    for (const tilt of [0.6, -0.6]) {
+      const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.0158, 0.0032, 5, 14), cord);
+      wrap.rotation.set(Math.PI / 2 + tilt * 0.55, 0, 0);
+      wrap.scale.set(0.82, 1.1, 1);
+      wrap.position.y = tsuba - 0.03 - i * 0.033;
+      g.add(wrap);
+    }
   const rim = new THREE.Mesh(new THREE.TorusGeometry(0.041, 0.0035, 6, 24), gold);
   rim.rotation.x = Math.PI / 2;
   rim.position.y = tsuba - 0.002;

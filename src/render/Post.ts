@@ -7,6 +7,7 @@
  *   luminance-keyed saturation, a hard S-curve, fine grain, hit flash, finisher bleed,
  *   cinematic bars → chromatic aberration (pulses on hits) + vignette.
  */
+import { ScreenFx } from "./ScreenFx";
 import * as THREE from "three";
 import type { Rgb } from "../world/Atmosphere";
 import {
@@ -205,6 +206,18 @@ export class Post {
   private readonly warpPass: EffectPass;
   private readonly vignette: VignetteEffect;
   private readonly ao: N8AOPostPass;
+  private readonly screenFx = new ScreenFx();
+  private screenPass!: EffectPass;
+  private reflections = true;
+  private motionBlur = true;
+  private dashK = 0;
+
+  /** A short burst of extra motion blur while Ren dashes. */
+  dash(): void {
+    this.dashK = 1;
+  }
+  /** How wet the roof is (rain), 0..1. */
+  wet = 0;
   private readonly shockFx = new ShockEffect();
   private readonly heatFx = new HeatEffect();
   private heatT = 0;
@@ -235,6 +248,9 @@ export class Post {
     this.ao.configuration.gammaCorrection = false;
     this.ao.configuration.halfRes = true;
     this.composer.addPass(this.ao);
+    this.screenPass = new EffectPass(camera, this.screenFx);
+    this.screenPass.enabled = false;
+    this.composer.addPass(this.screenPass);
     this.warpPass = new EffectPass(camera, this.shockFx, this.heatFx);
     this.composer.addPass(this.warpPass);
 
@@ -315,8 +331,10 @@ export class Post {
   private smaa!: SMAAEffect;
   private smaaPreset: "low" | "medium" | "high" = "medium";
 
-  configure(s: { ao: boolean; bloom: boolean; godRays: boolean; film: boolean; smaa: "low" | "medium" | "high"; brightness: number }): void {
+  configure(s: { reflections: boolean; motionBlur: boolean; ao: boolean; bloom: boolean; godRays: boolean; film: boolean; smaa: "low" | "medium" | "high"; brightness: number }): void {
     this.ao.enabled = s.ao;
+    this.reflections = s.reflections;
+    this.motionBlur = s.motionBlur;
     this.lens = s.film;
     this.grade.u("uGrain").value = s.film ? GRADE.grain : 0;
     this.brightness = s.brightness;
@@ -385,6 +403,8 @@ export class Post {
       this.shockFx.u("uT").value = p.z < 1 ? this.shockT : 1;
     } else this.shockFx.u("uT").value = 1;
     this.warpPass.enabled = this.shockFx.u("uT").value < 1 || this.heatFx.u("uK").value > 0;
+    if (this.camera) this.screenPass.enabled = this.screenFx.track(this.camera, this.reflections ? this.wet : 0, this.motionBlur ? 0.6 + this.dashK * 0.8 : 0);
+    this.dashK = Math.max(0, this.dashK - dt * 4);
     this.composer.render(dt);
   }
 

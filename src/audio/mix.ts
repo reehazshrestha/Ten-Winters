@@ -13,7 +13,7 @@
  */
 import { makeNoise, makePink, makeRooftopIR, safetyCurve } from "./synth";
 
-export const LEVELS = { master: 0.8, sfx: 0.9, voice: 0.5, music: 0.22, amb: 0.34, verbReturn: 0.42 };
+export const LEVELS = { master: 1.15, sfx: 0.9, voice: 1.1, music: 0.22, amb: 0.34, verbReturn: 0.42 };
 
 export interface Emitter {
   /** Dry input for this emitter (panned + distance attenuated). */

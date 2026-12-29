@@ -141,3 +141,58 @@ One entry per plan step in `docs/05-PLAN.md`. Agent name is the model that did t
   - `DUEL_URL=http://localhost:5410/ node tools/mech.mjs`: `ALL PASS`.
   - Title mouse/keyboard path rechecked with `?duel`: clicking each difficulty option selects without starting, Enter starts on the chosen preset, KeyJ starts a newly chosen preset, zero errors.
 - **Not run:** real phone/tablet touch test and human touch-feel review (no physical touch device in this environment; verified only with emulated touch events and geometry checks); `tools/menu.mjs` and `tools/difficulty.mjs` were attempted and fail on the pre-existing Home menu (`body.home` hides the title before a menu choice), not on this step's changes; the same checks pass on the title once home is skipped with `?duel`.
+
+## QA pass: ground, power-up, opening duel, acted voices
+- **Agent:** Claude Sonnet 5.6
+- **Done:** snow/tile overlap fixed (`SnowField.ts`, `Arena.ts`); cinematic for ability 1 (`Game.ts`, `CameraRig.ts`, off in `tools/mech.mjs`); opening duel `C00D` with moving actors and blade beats (`shots.ts`, `Game.moveCutscene`); 14 lines polished, new `b_ren_surge`, boss start/win barks wired; all 45 voice files regenerated with Chatterbox (`tools/voice/make_voices_emotion.py`); close-up framing and speaker name fixed.
+- **Checked:** `npm run build`; `tools/combat.mjs`, `tools/mech.mjs`, `tools/fairness.mjs` all pass; screenshots of the ground, power-up and duel; voice words checked by Whisper.
+- **Not run:** listening to the voices; frame rate; a human playthrough.
+
+## Sprint pose, petals, sprint lens, cutscene camera fixes
+- **Agent:** Claude Sonnet 5.6
+- **Done:** ninja blade carry while sprinting (`SkinnedCharacter.applySprint`); drifting plum petals (`fx/Snow.ts`); wider lens while sprinting; Ren close-ups filmed from the front, right boss body per scene, Kagemaru camera moved out of the cloak; cheaper wear shader.
+- **Checked:** build, `tools/combat.mjs`, `tools/mech.mjs`, `tools/fairness.mjs`; screenshots.
+- **Not run:** human play check of the sprint feel.
+
+## Wet reflections, motion blur, grass, leaves, close shadows
+- **Agent:** Claude Sonnet 5.6
+- **Done:** `render/ScreenFx.ts` (screen space reflection in rain, camera motion blur), `world/Foliage.ts` (grass, maple leaves), sun shadow box that follows the fight (`Arena.focusShadows`, not true cascaded shadow maps), four settings toggles, larger petals.
+- **Checked:** build, combat/mech/fairness tests, screenshots night and rain, frame time on this laptop.
+- **Not run:** human play check.
+
+## Mixamo sword clips on the hero
+- **Agent:** Claude Sonnet 5.6
+- **Done:** `tools/retarget_hero.mjs` reads skeleton-only FBX from `assets_src/mixamo/` (git-ignored); hero attack1-3, block and block_impact now use Great Sword mocap; the added body twist on attacks was removed.
+- **Checked:** build, combat and mech tests pass; screenshots of the three swings and the block.
+- **Failing:** `tools/fairness.mjs` "mashing + every ability still loses": the masher won 2 of 5 (allowed: 1). Balance not retuned yet.
+- **Not run:** human play check.
+
+## Cutscene, sound and death pass
+- **Agent:** Claude Sonnet 5.6
+- **Done:** sparing kneel in story finishers and defeat scenes (fixes the fall / get-up replay); captured swings no longer overwritten by arm steering (hits still use the procedural blade); Mixamo death clip on the hero, blood burst and landing snow burst; cutscene key light, blade hidden in Ren close-ups; duel and ending shots reframed; master, voice and music louder; audio context resumes on any press.
+- **Checked:** build; combat, mech and fairness all pass; screenshots of all cutscenes and the death; headless audio meter shows signal and voice files loading.
+- **Not run:** listening on real speakers; human play check.
+
+## Sound warning, floor, sword, posture, dash
+- **Agent:** Claude Sonnet 5.6
+- **Done:** mute lasts one visit and an on-screen badge explains silence; fighting floor is one continuous snow layer with painted wear (no tile/snow shimmer); more detailed katana; upright hand-authored guard and block hit; captured cuts straightened at the spine; directional Mixamo dodges with sword arms plus blur/burst; cutscene actors walk/run while they travel.
+- **Checked:** build and the three test tools; audio meter in Playwright Chromium and Firefox; screenshots of guard, cuts, dash, floor, opening duel.
+- **Not run:** listening on real speakers; the user's Zen browser; human play check.
+
+## One sky, final bow and death
+- **Agent:** Claude Sonnet 5.6
+- **Done:** story arenas and cutscene shots no longer force their own time or weather (player's setting, or one running cycle with a random start); final blow plays a sink-to-one-knee before C07; choosing End now kills him (falls when the blade comes out, lies dead in C08B).
+- **Checked:** build, three test tools, headless playthrough of the chapter 3 ending with End, screenshots.
+- **Not run:** the Spare branch played through; human play check.
+
+## Continuous song, key mapping
+- **Agent:** Claude Sonnet 5.6
+- **Done:** the soundtrack keeps playing across cutscenes; Settings → Controls remaps keys and mouse buttons (saved locally; Escape, M, O, Ctrl, Meta, F-keys reserved).
+- **Checked:** build, three test tools, headless check that the song starts once and that rebinding works.
+- **Then:** title controls list, ability labels and tutorial tips follow the mapping; README screenshots added in `docs/screenshots/`.
+
+## Performance pass
+- **Agent:** Claude Sonnet 5.6
+- **Done:** snow floor mesh reduced (887k to 782k triangles per frame in the measured view); phones, tablets and entry-level graphics start on Low; Low keeps the fight-sized shadow box; weak laptops may render down to 60%, dense screens not below 75%; Auto drops to Low if still under 38 fps at the smallest size.
+- **Measured (Iris Xe, 1280x720, another game running in the browser):** Low at 65% about 17 ms a frame; emulated phone 844x390 held 60 fps. Per-feature timings varied too much to compare.
+- **Not run:** real phone or weak laptop; the automatic drop to Low.

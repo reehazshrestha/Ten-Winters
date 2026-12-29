@@ -88,3 +88,67 @@ export class Snow {
     this.mat.uniforms.uScale.value = viewportH * 0.9;
   }
 }
+
+/** A few plum petals drifting through the duel: the one warm thing in the snow. */
+export class Petals {
+  readonly points: THREE.Points;
+  private readonly mat: THREE.ShaderMaterial;
+
+  constructor(count = 320) {
+    const R = rng(7);
+    const pos = new Float32Array(count * 3);
+    const seed = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      pos[i * 3] = R() * 28;
+      pos[i * 3 + 1] = R() * 9;
+      pos[i * 3 + 2] = R() * 28;
+      seed[i] = R();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("aSeed", new THREE.BufferAttribute(seed, 1));
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uScale: { value: 600 } },
+      vertexShader: /* glsl */ `
+        attribute float aSeed;
+        uniform float uTime; uniform vec3 uCam; uniform float uScale;
+        varying float vA; varying float vSpin; varying float vFlip;
+        void main() {
+          vec3 box = vec3(28.0, 9.0, 28.0);
+          vec3 p = position;
+          p.x -= uTime * (0.7 + aSeed * 0.8);
+          p.z += uTime * (0.3 + aSeed * 0.3) + sin(uTime * 1.1 + aSeed * 31.0) * 0.5;
+          p.y += -uTime * (0.28 + aSeed * 0.25) + sin(uTime * 1.7 + aSeed * 17.0) * 0.25;
+          vec3 origin = vec3(uCam.x - box.x * 0.5, -0.2, uCam.z - box.z * 0.5);
+          p = mod(p - origin, box) + origin;
+          vec4 mv = viewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp((0.075 + aSeed * 0.04) * uScale / -mv.z, 2.0, 26.0);
+          vSpin = uTime * (1.0 + aSeed * 2.0) + aSeed * 40.0;
+          vFlip = 0.25 + 0.75 * abs(sin(uTime * (1.3 + aSeed) + aSeed * 9.0));
+          vA = smoothstep(0.6, 2.0, -mv.z) * (1.0 - smoothstep(16.0, 24.0, -mv.z));
+        }`,
+      fragmentShader: /* glsl */ `
+        varying float vA; varying float vSpin; varying float vFlip;
+        void main() {
+          vec2 c = gl_PointCoord - 0.5;
+          c = mat2(cos(vSpin), -sin(vSpin), sin(vSpin), cos(vSpin)) * c;
+          float d = length(c / vec2(0.48, 0.3 * vFlip));
+          if (d > 1.0 || vA <= 0.0) discard;
+          vec3 col = mix(vec3(0.95, 0.42, 0.48), vec3(0.62, 0.08, 0.14), d);
+          gl_FragColor = vec4(col, vA * 0.85);
+        }`,
+      transparent: true,
+      depthWrite: false,
+    });
+    this.points = new THREE.Points(geo, this.mat);
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 6;
+  }
+
+  update(t: number, cam: THREE.Vector3, viewportH: number): void {
+    this.mat.uniforms.uTime.value = t;
+    this.mat.uniforms.uCam.value.copy(cam);
+    this.mat.uniforms.uScale.value = viewportH * 0.9;
+  }
+}

@@ -1,12 +1,14 @@
 // Puts the game's existing Mixamo clips (from the old hero rig, assets_src/kunoichi-player.glb) onto a different
 // humanoid skeleton, simplifies the mesh and packs it. No Blender needed.
 // Usage: node tools/retarget_hero.mjs assets_src/samurai-grab3d-rigged.glb public/assets/chars/player.glb
-import { NodeIO } from "@gltf-transform/core";
+import { existsSync, readFileSync } from "node:fs";
+import { Document, NodeIO } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { compressTexture, dedup, meshopt, prune, resample, simplify, weld } from "@gltf-transform/functions";
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from "meshoptimizer";
 import sharp from "sharp";
 import { Matrix4, Quaternion, Vector3 } from "three";
+import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 
 const [targetPath, outPath] = process.argv.slice(2);
 /**
@@ -14,10 +16,52 @@ const [targetPath, outPath] = process.argv.slice(2);
  * sword and moves his whole body the same way; the rest (dodge, heal, jump ...) from the original set.
  */
 const ENEMY = { idle: "idle", walk: "walk", walk_back: "walk_back", strafe_left: "strafe_left", strafe_right: "strafe_right", turn_left: "turn_left", turn_right: "turn_right", block: "block", block_impact: "block_impact", attack1: "attack1", combo2: "attack2", combo3: "attack3" };
+/**
+ * Sword motion capture downloaded from Mixamo ("Without Skin" FBX, not committed: see .gitignore).
+ * Hero clip name -> file. A clip with a file here replaces the borrowed one of the same name.
+ */
+const MOCAP = Object.fromEntries(
+  Object.entries({ attack1: "slash_low", attack2: "slash_power", attack3: "slash_down", death: "death", dodge: "dodge_back", dodge_forward: "dodge_forward", dodge_left: "dodge_left", dodge_right: "dodge_right" })
+    .map(([clip, file]) => [clip, `assets_src/mixamo/${file}.fbx`])
+    .filter(([, path]) => existsSync(path)),
+);
 const SOURCES = [
-  { path: "public/assets/chars/boss.glb", clips: (name) => ENEMY[name] },
+  { path: "public/assets/chars/boss.glb", clips: (name) => (MOCAP[ENEMY[name]] ? undefined : ENEMY[name]) },
   { path: "assets_src/kunoichi-player.glb", clips: (name) => (Object.values(ENEMY).includes(name) ? undefined : name) },
+  ...Object.entries(MOCAP).map(([clip, path]) => ({ path, clips: () => clip, inPlace: clip !== "death" })),
 ];
+
+/** A skeleton-only FBX as a glTF-transform document: joints at their T-pose, one animation. */
+function fbxDocument(path) {
+  globalThis.self ??= globalThis;
+  globalThis.window ??= globalThis;
+  const buf = readFileSync(path);
+  const root = new FBXLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length), "");
+  const doc = new Document();
+  const buffer = doc.createBuffer();
+  const skin = doc.createSkin();
+  const scene = doc.createScene();
+  const nodes = new Map();
+  const copy = (o) => {
+    const node = doc.createNode(o.name).setTranslation(o.position.toArray()).setRotation(o.quaternion.toArray()).setScale(o.scale.toArray());
+    nodes.set(o.name, node);
+    if (o.isBone) skin.addJoint(node);
+    for (const c of o.children) node.addChild(copy(c));
+    return node;
+  };
+  for (const c of root.children) scene.addChild(copy(c));
+  const anim = doc.createAnimation("clip");
+  for (const track of root.animations[0].tracks) {
+    const [name, property] = track.name.split(".");
+    const path = { quaternion: "rotation", position: "translation" }[property];
+    if (!path || !nodes.has(name)) continue;
+    const input = doc.createAccessor().setType("SCALAR").setArray(Float32Array.from(track.times)).setBuffer(buffer);
+    const output = doc.createAccessor().setType(path === "rotation" ? "VEC4" : "VEC3").setArray(Float32Array.from(track.values)).setBuffer(buffer);
+    const sampler = doc.createAnimationSampler().setInput(input).setOutput(output);
+    anim.addSampler(sampler).addChannel(doc.createAnimationChannel().setTargetNode(nodes.get(name)).setTargetPath(path).setSampler(sampler));
+  }
+  return doc;
+}
 /** Target joint name -> Mixamo name. Unlisted joints keep their rest pose. */
 const RENAME = { Spine02: "Spine", Spine01: "Spine1", Spine: "Spine2", neck: "Neck" };
 /** Child used to measure a bone's rest direction. */
@@ -148,11 +192,27 @@ function relaxWrists(local, swivel, keepBlade = false) {
 }
 
 let idle;
+/** Fixes for captured clips so the hero keeps a swordsman's carriage. */
+function posture(local, name) {
+  // The captured dodges hold a bow: keep the legs and trunk, carry the sword as in the stance.
+  if (name.startsWith("dodge")) {
+    for (const n of order) if (/(Shoulder|Arm|Hand)/.test(n.getName())) local.get(n).r.copy(idle.rot.get(n));
+    return;
+  }
+  if (!name.startsWith("attack")) return;
+  // The big-sword cuts fold at the waist: take out most of the forward and side lean, keep the turn.
+  const pose = worldPose(dst, local);
+  const up = pose.get(tj.get("Neck")).p.clone().sub(pose.get(hipT).p).normalize();
+  const delta = new Quaternion().slerp(new Quaternion().setFromUnitVectors(up, new Vector3(0, 1, 0)), 0.6);
+  const spine = tj.get("Spine");
+  const parent = pose.get(spine.getParentNode()).q;
+  local.get(spine).r = parent.clone().invert().multiply(delta.multiply(pose.get(spine).q)).normalize();
+}
 const buffer = dst.getRoot().listBuffers()[0];
 const accessor = (type, array) => dst.createAccessor().setType(type).setArray(array).setBuffer(buffer);
 const order = [...worldPose(dst).keys()].filter((n) => [...tj.values()].includes(n)); // parents first
 for (const source of SOURCES) {
-src = await io.read(source.path);
+src = source.path.endsWith(".fbx") ? fbxDocument(source.path) : await io.read(source.path);
 sj = joints(src, clean);
 sRest = worldPose(src);
 /** Per bone: rotation taking the target's rest direction onto the source's (A-pose to T-pose). */
@@ -230,7 +290,17 @@ for (const clip of src.getRoot().listAnimations()) {
     const local = new Map(order.map((n) => [n, { r: new Quaternion().fromArray(rot.get(n), f * 4) }]));
     local.get(hipT).t = at;
     relaxWrists(local, swivel, true);
+    if (source.inPlace) posture(local, name);
     for (const n of order) local.get(n).r.toArray(rot.get(n), f * 4);
+  }
+  // The game moves the body itself: take out the walk-across of a captured swing, keep the weight shift.
+  if (source.inPlace) {
+    const last = (frames - 1) * 3;
+    for (const axis of [0, 2]) {
+      const from = hipPos[axis], drift = hipPos[last + axis] - from;
+      const restAt = idle.hips.getComponent(axis);
+      for (let f = 0; f < frames; f++) hipPos[f * 3 + axis] = restAt + (hipPos[f * 3 + axis] - from - drift * (f / (frames - 1))) * 0.5;
+    }
   }
   if (name === "idle") idle = { rot: new Map(order.map((n) => [n, new Quaternion().fromArray(rot.get(n), 0)])), hips: new Vector3().fromArray(hipPos, 0) };
   const anim = dst.createAnimation(name);
@@ -372,6 +442,12 @@ function authored(name, keys) {
 }
 
 const key = (hand, blade, more = {}) => ({ hand: v(...hand), blade: v(...blade), twist: 0, lean: 0, hips: v(0, 0, 0), step: 0, wide: 0, back: 0, ...more });
+// Guard: trunk upright, hands before the chest, blade rising across the line. The hit drives it back.
+const guard = key([-0.1, 1.08, 0.36], [0.3, 0.8, 0.45], { twist: -0.12, hips: v(0, -0.05, 0), step: 0.1, wide: 0.05 });
+const breathe = { ...guard, hand: v(-0.1, 1.095, 0.36), hips: v(0, -0.04, 0) };
+const jolt = { ...guard, hand: v(-0.12, 1.12, 0.24), blade: v(0.34, 0.9, 0.2), lean: -0.1, hips: v(0, -0.09, -0.08) };
+authored("block", [[0, guard], [0.8, breathe], [1.6, guard]]);
+authored("block_impact", [[0, guard], [0.07, jolt], [0.32, guard]]);
 // Finisher: draw back to the right ear, drive the point through, hold, pull out, flick, settle.
 const ready = key([-0.3, 1.2, 0.08], [0.18, 0.05, 1], { twist: -0.55, lean: -0.08, hips: v(0, -0.04, -0.08) });
 const thrust = key([-0.06, 1.0, 0.7], [0.03, -0.2, 1], { twist: 0.3, lean: 0.3, hips: v(0, -0.14, 0.18), step: 0.26 });

@@ -68,8 +68,9 @@ export function snowHeight(): (x: number, z: number) => number {
 }
 
 export function makeSnowField(source: THREE.MeshStandardMaterial | null): THREE.Mesh {
-  const NX = 320;
-  const NZ = 310;
+  // ~12 cm cells: finer than the wind ripples it carries.
+  const NX = 220;
+  const NZ = 212;
   const geo = new THREE.PlaneGeometry(X1 - X0, Z1 - Z0, NX, NZ);
   geo.rotateX(-Math.PI / 2);
   geo.translate((X0 + X1) / 2, 0, (Z0 + Z1) / 2);
@@ -84,15 +85,26 @@ export function makeSnowField(source: THREE.MeshStandardMaterial | null): THREE.
   }
   geo.setAttribute("uv1", uv.clone());
   geo.computeVertexNormals();
-  // Fighters stand at y = 0: tread the drifts down on the fighting floor. Done after the normals,
-  // so the wind-carved relief still shades while no one's shins disappear into it.
+  // Fighters stand at y = 0, so the fighting floor is one unbroken trodden layer just over the
+  // tile crests. Letting tiles show through thin patches made dashed lines that shimmered; where the
+  // snow was thin it is now painted darker and bluer instead.
+  const tint = new Float32Array(pos.count * 3);
+  const grain = noise2(91);
   for (let i = 0; i < pos.count; i++) {
-    const out = sstep(10.8, 12, Math.max(Math.abs(pos.getX(i)), Math.abs(pos.getZ(i))));
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    const out = sstep(10.8, 12, Math.max(Math.abs(x), Math.abs(z)));
     const y = pos.getY(i);
-    pos.setY(i, Math.min(y, 0.015) * (1 - out) + y * out);
+    const cover = sstep(-0.07, -0.01, y);
+    pos.setY(i, (0.018 + cover * 0.006) * (1 - out) + y * out);
+    const worn = grain(x * 1.7, z * 1.7) * 0.6 + grain(x * 6, z * 6) * 0.4;
+    const k = 0.62 + cover * 0.3 + (worn - 0.5) * 0.35;
+    tint.set([k * (0.94 + cover * 0.06), k * (0.97 + cover * 0.03), k * 1.04], i * 3);
   }
+  geo.setAttribute("color", new THREE.BufferAttribute(tint, 3));
   const mat = source ? source.clone() : new THREE.MeshStandardMaterial();
   mat.name = "snowfield";
+  mat.vertexColors = true;
   mat.color.setRGB(0.6, 0.66, 0.78);
   mat.roughness = 0.82;
   mat.metalness = 0;
@@ -101,9 +113,10 @@ export function makeSnowField(source: THREE.MeshStandardMaterial | null): THREE.
   for (const t of [mat.map, mat.normalMap, mat.roughnessMap]) {
     if (!t) continue;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 8; // stops the floor crawling at grazing angles
     t.needsUpdate = true;
   }
-  if (mat.normalScale) mat.normalScale.setScalar(0.6);
+  if (mat.normalScale) mat.normalScale.setScalar(0.9);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = "SnowField";
   mesh.receiveShadow = true;

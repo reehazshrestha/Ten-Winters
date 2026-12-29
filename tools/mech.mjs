@@ -10,6 +10,7 @@ const results = await page.evaluate(() => {
   const out = [];
   const check = (name, ok, detail) => out.push({ name, ok: !!ok, detail });
   g.pause();
+  g.cinematics = false;
   const inp = g.input;
   const p = g.player;
   const b = g.boss;

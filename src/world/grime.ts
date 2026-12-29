@@ -2,7 +2,20 @@
  * Wear: dirt blotches, scratches and rust, so steel, lacquer and stone read as used rather than new.
  * Sampled in texture space, which stays put on skinned bodies.
  */
-import type * as THREE from "three";
+import { rng } from "../core/math";
+import * as THREE from "three";
+
+/** 256 x 256 tiling random values for the wear shader. */
+const NOISE = (() => {
+  const R = rng(9);
+  const data = new Uint8Array(256 * 256);
+  for (let i = 0; i < data.length; i++) data[i] = Math.floor(R() * 256);
+  const t = new THREE.DataTexture(data, 256, 256, THREE.RedFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+})();
 
 export function grime<T extends THREE.MeshStandardMaterial>(mat: T, dirt: number, rust: number, scale = 1): T {
   if (mat.userData.grime) return mat;
@@ -11,6 +24,7 @@ export function grime<T extends THREE.MeshStandardMaterial>(mat: T, dirt: number
   const key = mat.customProgramCacheKey?.bind(mat);
   mat.onBeforeCompile = (sh, r) => {
     prev?.call(mat, sh, r);
+    sh.uniforms.uGrime = { value: NOISE };
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 vGrimeUv;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGrimeUv = uv;");
@@ -19,9 +33,10 @@ export function grime<T extends THREE.MeshStandardMaterial>(mat: T, dirt: number
         "#include <common>",
         `#include <common>
         varying vec2 vGrimeUv;
-        float grH(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+        uniform sampler2D uGrime;
+        // Value noise from a lookup: one fetch in place of four hashes, on most of the screen.
         float grN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(grH(i), grH(i + vec2(1.0, 0.0)), f.x), mix(grH(i + vec2(0.0, 1.0)), grH(i + vec2(1.0, 1.0)), f.x), f.y); }
+          return textureLod(uGrime, (i + f + 0.5) / 256.0, 0.0).r; }
         float grF(vec2 p) { return grN(p) * 0.55 + grN(p * 2.7) * 0.3 + grN(p * 7.3) * 0.15; }
         float grRust = 0.0;
         float grDirt = 0.0;`,

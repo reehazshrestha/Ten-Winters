@@ -2,21 +2,21 @@
  {
   "id": "c00_01",
   "speaker": "NARRATOR",
-  "text": "Ten winters ago, the lord of Shirakabe gave one last order. Close the gate. Let no one in.",
+  "text": "Ten winters ago, a dying lord gave one last order. Close the gate. Let no one in.",
   "direction": "slow, old, tired",
   "scene": "C00"
  },
  {
   "id": "c00_02",
   "speaker": "NARRATOR",
-  "text": "Outside it stood his own people. Among them, a boy of twelve.",
+  "text": "Outside it, in the snow, stood his own people. Among them... a boy of twelve.",
   "direction": "quieter on the last sentence",
   "scene": "C00"
  },
  {
   "id": "c00_03",
   "speaker": "REN",
-  "text": "I remember how long we knocked.",
+  "text": "We knocked until my mother's hands stopped moving.",
   "direction": "low, controlled",
   "scene": "C00"
  },
@@ -30,35 +30,35 @@
  {
   "id": "c01_02",
   "speaker": "REN",
-  "text": "You held the bar on that gate. I heard your voice through the wood.",
+  "text": "You dropped the bar on that gate. I heard your voice through the wood.",
   "direction": "flat, certain",
   "scene": "C01"
  },
  {
   "id": "c01_03",
   "speaker": "JINPACHI",
-  "text": "...The little one. With the red cord.",
+  "text": "No... The little one. With the red cord.",
   "direction": "shaken, pause first",
   "scene": "C01"
  },
  {
   "id": "c01_04",
   "speaker": "JINPACHI",
-  "text": "I was ordered.",
+  "text": "I had orders. God help me, I had orders!",
   "direction": "small",
   "scene": "C01"
  },
  {
   "id": "c01_05",
   "speaker": "JINPACHI",
-  "text": "If you're alive, then what was any of it for? Draw!",
+  "text": "If you lived... then what was any of it for? Draw your sword!",
   "direction": "rising to a shout",
   "scene": "C01"
  },
  {
   "id": "c02_01",
   "speaker": "JINPACHI",
-  "text": "Finish it. I've waited.",
+  "text": "Do it. I have waited ten years for someone to do it.",
   "direction": "breathless",
   "scene": "C02"
  },
@@ -100,7 +100,7 @@
  {
   "id": "c03_04",
   "speaker": "KAGEMARU",
-  "text": "I was outside that gate too. I chose to get back in.",
+  "text": "I stood outside that gate too. I climbed back in. You should have done the same.",
   "direction": "bitter",
   "scene": "C03"
  },
@@ -128,7 +128,7 @@
  {
   "id": "c04_03",
   "speaker": "REN",
-  "text": "It was never sent.",
+  "text": "It was never sent. She died... and it was never sent.",
   "direction": "barely voiced",
   "scene": "C04"
  },
@@ -156,7 +156,7 @@
  {
   "id": "c05_03",
   "speaker": "MASATORA",
-  "text": "I guarded my word. Without it I am only the man who did this.",
+  "text": "I kept my word! Without it, I am only the man who did this.",
   "direction": "the crack shows on 'only'",
   "scene": "C05"
  },
@@ -170,7 +170,7 @@
  {
   "id": "c05_05",
   "speaker": "MASATORA",
-  "text": "No. If that is true... no. Come, then. Prove it with steel.",
+  "text": "No. If that is true... No! Come, then. Prove it with steel!",
   "direction": "denial into roar",
   "scene": "C05"
  },
@@ -226,7 +226,7 @@
  {
   "id": "c08b_02",
   "speaker": "REN",
-  "text": "Nobody is waiting.",
+  "text": "The gate is shut. And nobody is waiting.",
   "direction": "hollow",
   "scene": "C08B"
  },
@@ -242,6 +242,13 @@
   "speaker": "REN",
   "text": "I'm not knocking again.",
   "direction": "through teeth",
+  "scene": "bark"
+ },
+ {
+  "id": "b_ren_surge",
+  "speaker": "REN",
+  "text": "Burn with me!",
+  "direction": "battle cry",
   "scene": "bark"
  },
  {

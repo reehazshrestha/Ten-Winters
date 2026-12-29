@@ -41,6 +41,11 @@ body.touch #playerbar { top: calc(env(safe-area-inset-top, 0px) + 12px); bottom:
 body.touch #playerbar .row { bottom: auto; top: 22px; }
 body.touch #playerbar .abil { bottom: auto; top: 58px; }
 body.touch #bossbar { bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(162px, 44vmin, 228px)); width: min(50vw, 520px); }
+/* Short landscape screens: above the buttons is mid-screen, over the fighters. Sit top right instead. */
+@media (max-height: 520px) and (orientation: landscape) {
+  body.touch #bossbar { bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 8px); left: auto; right: calc(env(safe-area-inset-right, 0px) + 12px); transform: none; width: 44vw; }
+  body.touch #bossbar .name { height: 30px; }
+}
 #touch { position: fixed; inset: 0; z-index: 35; display: none; pointer-events: none; color: #f1e8dc; font-family: Georgia, serif; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 body.touch.fighting #touch { display: block; }
 #touch .look { position: absolute; inset: 0; pointer-events: auto; touch-action: none; }

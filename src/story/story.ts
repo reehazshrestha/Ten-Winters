@@ -18,12 +18,12 @@ interface Chapter {
 }
 
 const CHAPTERS: Chapter[] = [
-  { before: ["C00", "C01"], boss: JINPACHI, after: ["C02"] },
+  { before: ["C00D", "C00", "C01"], boss: JINPACHI, after: ["C02"] },
   { before: ["C03"], boss: KAGEMARU, after: ["C04"] },
   { before: ["C05"], boss: MASATORA },
 ];
 
-const SCENE_IDS = ["C00", "C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08A", "C08B"];
+const SCENE_IDS = ["C00D", "C00", "C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08A", "C08B"];
 const KNOWN_SCENES = new Set(SCENE_IDS);
 const SAVE_KEY = "ten-winters.story";
 const LEGACY_KEY = "ten-winters.chapter";
@@ -149,6 +149,7 @@ export function mountStory(game: Game, settings: { open(): void }): void {
     ];
     const run = () =>
       play(["C07"], () => {}, {
+        soft: true, // the fight stays as it is, for the finisher that may follow
         choice: {
           options,
           onPick: (id) => {
@@ -288,9 +289,12 @@ export function mountStory(game: Game, settings: { open(): void }): void {
   // C07: the second deathblow opens the choice instead of the automatic finisher.
   game.onFinalBlow = () => {
     if (chapter !== 2) return false;
-    startFinalChoice();
+    game.bowDown(startFinalChoice);
     return true;
   };
+
+  // Bosses who speak afterwards stay on a knee. The last one only reaches the finisher if Ren chose End.
+  game.sparesBoss = () => chapter >= 0 && chapter < CHAPTERS.length - 1;
 
   game.onStoryVictory = () => {
     if (chapter < 0) return false;
