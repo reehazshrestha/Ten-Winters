@@ -21,14 +21,16 @@ const ENEMY = { idle: "idle", walk: "walk", walk_back: "walk_back", strafe_left:
  * Hero clip name -> file. A clip with a file here replaces the borrowed one of the same name.
  */
 const MOCAP = Object.fromEntries(
-  Object.entries({ attack1: "slash_low", attack2: "slash_power", attack3: "slash_down", death: "death", dodge: "dodge_back", dodge_forward: "dodge_forward", dodge_left: "dodge_left", dodge_right: "dodge_right" })
+  Object.entries({ idle: "gs_idle", counter: "gs_crouch_slash", calm_idle: "calm_idle", calm_walk: "calm_walk", calm_run: "calm_run", attack1: "slash_low", attack2: "slash_power", attack3: "slash_down", death: "death", dodge: "dodge_back", dodge_forward: "dodge_forward", dodge_left: "dodge_left", dodge_right: "dodge_right" })
     .map(([clip, file]) => [clip, `assets_src/mixamo/${file}.fbx`])
     .filter(([, path]) => existsSync(path)),
 );
 const SOURCES = [
+  // The stance first: other clips are carried relative to it.
+  ...(MOCAP.idle ? [{ path: MOCAP.idle, clips: () => "idle", inPlace: false }] : []),
   { path: "public/assets/chars/boss.glb", clips: (name) => (MOCAP[ENEMY[name]] ? undefined : ENEMY[name]) },
-  { path: "assets_src/kunoichi-player.glb", clips: (name) => (Object.values(ENEMY).includes(name) ? undefined : name) },
-  ...Object.entries(MOCAP).map(([clip, path]) => ({ path, clips: () => clip, inPlace: clip !== "death" })),
+  { path: "assets_src/kunoichi-player.glb", clips: (name) => (Object.values(ENEMY).includes(name) || MOCAP[name] ? undefined : name) },
+  ...Object.entries(MOCAP).filter(([clip]) => clip !== "idle").map(([clip, path]) => ({ path, clips: () => clip, inPlace: clip !== "death" })),
 ];
 
 /** A skeleton-only FBX as a glTF-transform document: joints at their T-pose, one animation. */
@@ -199,7 +201,7 @@ function posture(local, name) {
     for (const n of order) if (/(Shoulder|Arm|Hand)/.test(n.getName())) local.get(n).r.copy(idle.rot.get(n));
     return;
   }
-  if (!name.startsWith("attack")) return;
+  if (!name.startsWith("attack") && name !== "counter") return;
   // The big-sword cuts fold at the waist: take out most of the forward and side lean, keep the turn.
   const pose = worldPose(dst, local);
   const up = pose.get(tj.get("Neck")).p.clone().sub(pose.get(hipT).p).normalize();
@@ -445,8 +447,12 @@ const key = (hand, blade, more = {}) => ({ hand: v(...hand), blade: v(...blade),
 // Guard: trunk upright, hands before the chest, blade rising across the line. The hit drives it back.
 const guard = key([-0.1, 1.08, 0.36], [0.3, 0.8, 0.45], { twist: -0.12, hips: v(0, -0.05, 0), step: 0.1, wide: 0.05 });
 const breathe = { ...guard, hand: v(-0.1, 1.095, 0.36), hips: v(0, -0.04, 0) };
-const jolt = { ...guard, hand: v(-0.12, 1.12, 0.24), blade: v(0.34, 0.9, 0.2), lean: -0.1, hips: v(0, -0.09, -0.08) };
+const jolt = { ...guard, hand: v(-0.12, 1.12, 0.24), blade: v(0.34, 0.9, 0.2), lean: -0.02, hips: v(0, -0.09, -0.08) };
 authored("block", [[0, guard], [0.8, breathe], [1.6, guard]]);
+// Power-up: gather with the blade upright before the face, then drive it to the sky.
+const gather = key([-0.08, 1.02, 0.3], [0.04, 1, 0.12], { lean: 0.12, hips: v(0, -0.12, 0), step: 0.08, wide: 0.1 });
+const sky = key([-0.14, 1.72, 0.22], [0.06, 1, -0.05], { lean: -0.12, hips: v(0, -0.02, 0), step: 0.08, wide: 0.1 });
+authored("power_up", [[0, guard], [0.28, gather], [0.55, sky], [0.95, { ...sky, hand: v(-0.14, 1.75, 0.22) }], [1.15, guard]]);
 authored("block_impact", [[0, guard], [0.07, jolt], [0.32, guard]]);
 // Finisher: draw back to the right ear, drive the point through, hold, pull out, flick, settle.
 const ready = key([-0.3, 1.2, 0.08], [0.18, 0.05, 1], { twist: -0.55, lean: -0.08, hips: v(0, -0.04, -0.08) });
@@ -457,11 +463,12 @@ const flick = key([-0.5, 0.92, 0.34], [-0.75, -0.45, 0.5], { twist: -0.45, hips:
 for (const [name, T] of [["finisher", [0.45, 0.81, 1.6, 1.85, 2.15, 2.7]], ["deathblow", [0.2, 0.36, 0.87, 1.02, 1.2, 1.45]]])
   authored(name, [[0, IDLE], [T[0], ready], [T[1], thrust], [T[2], deep], [T[3], out], [T[4], flick], [T[5], IDLE]]);
 
-// 295k triangles is far too heavy for an integrated GPU; 45k holds the silhouette at game distance.
+// 295k triangles is far too heavy for an integrated GPU; 110k keeps the face and armour plates crisp
+// in close-ups.
 const tris = () => dst.getRoot().listMeshes().flatMap((m) => m.listPrimitives()).reduce((s, p) => s + p.getIndices().getCount() / 3, 0);
 const before = tris();
-await dst.transform(dedup(), prune(), weld(), simplify({ simplifier: MeshoptSimplifier, ratio: 45000 / before, error: 0.01 }), resample({ tolerance: 1e-4 }));
-for (const t of dst.getRoot().listTextures()) await compressTexture(t, { encoder: sharp, targetFormat: "webp", resize: [1024, 1024], quality: 88 });
+await dst.transform(dedup(), prune(), weld(), simplify({ simplifier: MeshoptSimplifier, ratio: 110000 / before, error: 0.002 }), resample({ tolerance: 1e-4 }));
+for (const t of dst.getRoot().listTextures()) await compressTexture(t, { encoder: sharp, targetFormat: "webp", resize: [2048, 2048], quality: 92 });
 await dst.transform(prune(), meshopt({ encoder: MeshoptEncoder, level: "medium" }));
 await io.write(outPath, dst);
 console.log(`triangles ${before} -> ${tris()}, clips ${dst.getRoot().listAnimations().length}`);

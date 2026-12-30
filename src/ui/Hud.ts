@@ -69,15 +69,17 @@ const CSS = /* css */ `
 #title .diff .opt.on .u { opacity: 0.9; transform: scaleX(1); }
 #playerbar .diffmark { height: 17px; width: auto; opacity: 0.45; margin-left: 2px; }
 /* boss */
-#bossbar { position: absolute; left: 50%; bottom: 5.2vh; transform: translateX(-50%); width: min(44vw, 640px); display: flex; flex-direction: column; align-items: center; }
+#bossbar { position: absolute; left: 50%; top: 2.2vh; transform: translateX(-50%); width: min(44vw, 640px); display: flex; flex-direction: column; align-items: center; }
 #bossbar .name { height: 58px; width: auto; margin-bottom: 2px; filter: drop-shadow(0 2px 6px rgba(0,0,0,0.9)); }
 #bossbar .markers { display: flex; gap: 6px; align-items: center; margin-right: 6px; }
 #bossbar .markers img { width: 22px; height: 22px; transition: opacity 0.5s, transform 0.5s, filter 0.5s; filter: drop-shadow(0 0 4px rgba(0,0,0,0.9)); }
 #bossbar .markers img.gone { opacity: 0.18; transform: scale(0.7) rotate(25deg); filter: grayscale(1); }
 #bossbar.p2 .name { filter: drop-shadow(0 0 8px rgba(255,90,30,0.55)) drop-shadow(0 2px 6px rgba(0,0,0,0.9)); }
 /* first-time teaching line, one quiet sentence at the top of the fight layer */
-#fight .tip { position: absolute; left: 50%; top: 13vh; transform: translateX(-50%); max-width: min(78vw, 680px); text-align: center; font-size: clamp(14px, 2.1vh, 20px); letter-spacing: 0.06em; color: #f3ece0; text-shadow: 0 2px 8px rgba(0,0,0,0.95), 0 0 18px rgba(0,0,0,0.85); opacity: 0; transition: opacity 0.35s ease; pointer-events: none; }
+#fight .tip { position: absolute; left: 50%; top: 19vh; transform: translateX(-50%); max-width: min(78vw, 680px); text-align: center; font-size: clamp(14px, 2.1vh, 20px); letter-spacing: 0.06em; color: #f3ece0; text-shadow: 0 2px 8px rgba(0,0,0,0.95), 0 0 18px rgba(0,0,0,0.85); opacity: 0; transition: opacity 0.35s ease; pointer-events: none; }
 #fight .tip.show { opacity: 0.92; }
+body.exploring #bossbar { display: none; }
+body.exploring #fight .tip { top: auto; bottom: 14vh; }
 /* Posture: an ink stroke that spreads from the centre; colour runs bone -> ember as it fills. */
 .posture { position: relative; width: 100%; height: 14px; margin-bottom: 4px; transition: opacity 0.4s; }
 .posture .wash, .posture .fill { position: absolute; top: 0; bottom: 0; -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-image: var(--stroke); mask-image: var(--stroke); }
@@ -398,6 +400,7 @@ export class Hud {
 
     // ---------------------------------------------------------------- fight HUD
     this.fight = el("div", "layer hidden", root);
+    this.fight.id = "fight";
     this.tipEl = el("div", "tip", this.fight);
     const bb = el("div", "", this.fight);
     bb.id = "bossbar";

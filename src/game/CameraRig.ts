@@ -43,6 +43,14 @@ export class CameraRig {
   private wideT = 0;
   private wideCut = false;
   /** Test harness: fixed camera. */
+  /** Walking between places: the camera may leave the duelling square. */
+  roam = false;
+
+  /** The world was re-centred: move with it, so the view doesn't jump. */
+  shiftZ(d: number): void {
+    this.pos.z += d;
+    this.look.z += d;
+  }
   override: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
   /** Cutscene shot: hard cut to `from`, then push/tilt to `to` over `dur` seconds. */
   private shot: {
@@ -315,7 +323,7 @@ export class CameraRig {
       rate = lookRate = 1000;
     }
     // Stay inside the rooftop (never behind the ridge or out over the eaves).
-    if (this.mode !== "title" && this.mode !== "victory" && this.mode !== "shot" && !this.override) {
+    if (this.mode !== "title" && this.mode !== "victory" && this.mode !== "shot" && !this.override && !this.roam) {
       P.x = clamp(P.x, -ARENA_HALF - 2.2, ARENA_HALF + 2.2);
       P.z = clamp(P.z, RIDGE_Z + 0.9, ARENA_HALF + 2.2);
       P.y = Math.max(P.y, 0.45);

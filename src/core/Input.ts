@@ -98,7 +98,10 @@ export class Input {
       }
     });
     document.addEventListener("pointerlockchange", () => {
+      const had = this.locked;
       this.locked = document.pointerLockElement === canvas;
+      if (had && !this.locked && !this.releasing) this.onLockLost?.();
+      this.releasing = false;
     });
   }
 
@@ -267,6 +270,10 @@ export class Input {
     this.mouseDY += dy * this.sensitivity;
   }
 
+  /** The player (not the game) took the pointer back. */
+  onLockLost: (() => void) | null = null;
+  private releasing = false;
+
   requestLock(): void {
     if (document.pointerLockElement === this.canvas) return;
     try {
@@ -278,7 +285,9 @@ export class Input {
   }
 
   releaseLock(): void {
-    if (document.pointerLockElement) document.exitPointerLock();
+    if (!document.pointerLockElement) return;
+    this.releasing = true;
+    document.exitPointerLock();
   }
 
   axis(): { x: number; y: number } {

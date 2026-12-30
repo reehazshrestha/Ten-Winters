@@ -37,6 +37,9 @@ export interface FighterRig {
 }
 
 export interface Fighter {
+  /** Bodies with a scabbard: put the sword away or take it out. */
+  setSheathed?(on: boolean, instant?: boolean): void;
+  readonly sheathed?: boolean;
   readonly kind: "procedural" | "skinned";
   readonly rig: FighterRig;
   readonly trail: Trail;

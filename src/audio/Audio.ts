@@ -169,7 +169,13 @@ export class GameAudio {
       const g = ctx.createGain();
       g.gain.value = 1;
       src.connect(g).connect(this.mix.voice);
+      if (!this.lineMeter || this.lineMeter.context !== ctx) {
+        this.lineMeter = ctx.createAnalyser();
+        this.lineMeter.fftSize = 512;
+      }
+      src.connect(this.lineMeter);
       this.lineSrc = src;
+      this.lineId = id;
       this.lineGain = g;
       src.onended = () => {
         if (this.lineSrc !== src) return;
@@ -185,6 +191,35 @@ export class GameAudio {
       this.sceneDuckByLine = true;
       onLen(buf.duration);
     });
+  }
+
+  private lineMeter: AnalyserNode | null = null;
+  private lineId = "";
+  private readonly meterData = new Float32Array(512);
+
+  /** The line being spoken and how loud it is right now (0..1), for the speaker's mouth. */
+  speech(): { id: string; level: number } | null {
+    if (!this.lineSrc || !this.lineMeter) return null;
+    this.lineMeter.getFloatTimeDomainData(this.meterData);
+    let sum = 0;
+    for (const v of this.meterData) sum += v * v;
+    return { id: this.lineId, level: Math.min(1, Math.sqrt(sum / this.meterData.length) * 7) };
+  }
+
+  /** The great gate grinding open. */
+  gate(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    void fetch(`${import.meta.env.BASE_URL}assets/sfx/gate_open.ogg`)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      .then((data) => ctx.decodeAudioData(data))
+      .then((buf) => {
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.connect(this.mix.sfx);
+        src.start();
+      })
+      .catch(() => {});
   }
 
   /** Stop the playing story line (skip / scene end) and release its duck. */

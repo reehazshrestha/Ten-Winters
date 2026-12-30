@@ -18,12 +18,12 @@ interface Chapter {
 }
 
 const CHAPTERS: Chapter[] = [
-  { before: ["C00D", "C00", "C01"], boss: JINPACHI, after: ["C02"] },
+  { before: ["C00", "C01"], boss: JINPACHI, after: ["C02"] },
   { before: ["C03"], boss: KAGEMARU, after: ["C04"] },
   { before: ["C05"], boss: MASATORA },
 ];
 
-const SCENE_IDS = ["C00D", "C00", "C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08A", "C08B"];
+const SCENE_IDS = ["C00D", "C00", "C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08A", "C08K", "C08B"];
 const KNOWN_SCENES = new Set(SCENE_IDS);
 const SAVE_KEY = "ten-winters.story";
 const LEGACY_KEY = "ten-winters.chapter";
@@ -128,17 +128,15 @@ export function mountStory(game: Game, settings: { open(): void }): void {
     }, opts);
   };
 
+  /** The narrator, then the walk up, then the face-to-face, then the duel. */
   const startChapter = (n: number) => {
     chapter = n;
     persist();
-    const before = CHAPTERS[n].before.filter((id) => !seen.has(id));
-    const enter = () => game.beginStoryFight(CHAPTERS[n].boss);
-    if (!before.length) {
-      hideMenu();
-      enter();
-      return;
-    }
-    play(before, enter);
+    const { before, boss } = CHAPTERS[n];
+    const meet = before.filter((id) => id !== "C00");
+    play(before.filter((id) => id === "C00"), () => {
+      game.startExplore(boss, () => play(meet, () => game.beginStoryFight(boss)), n > 0 ? CHAPTERS[n - 1].boss : null);
+    });
   };
 
   /** The final choice after Masatora's second deathblow (C07): SPARE → C08A, END → finisher → C08B. */
@@ -156,8 +154,8 @@ export function mountStory(game: Game, settings: { open(): void }): void {
             if (id === "spare") {
               play(["C08A"], finishStory);
             } else {
-              // END: the existing finisher, then C08B after the victory prompt (onStoryVictory).
-              game.startFinisher();
+              // END: he says his last words on his knees, then the finisher; C08B follows.
+              play(["C08K"], () => game.startFinisher(), { soft: true });
             }
           },
         },
@@ -307,10 +305,12 @@ export function mountStory(game: Game, settings: { open(): void }): void {
     // Boss beaten: progress is saved straight away (the next chapter).
     chapter = n + 1;
     persist();
-    const after = CHAPTERS[n].after ?? [];
-    const goNext = () => startChapter(n + 1);
-    if (after.some((id) => !seen.has(id))) play(after, goNext);
-    else goNext();
+    const next = CHAPTERS[n + 1];
+    play(CHAPTERS[n].after ?? [], () => {
+      hideMenu();
+      // Say where the road starts from: the cutscene has cleared who was last fought.
+      game.startExplore(next.boss, () => play(next.before, () => game.beginStoryFight(next.boss)), CHAPTERS[n].boss);
+    });
     return true;
   };
   game.onLeaveFight = showMenu;

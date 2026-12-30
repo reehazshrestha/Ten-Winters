@@ -12,6 +12,7 @@ import { MIXAMO_BOSS, MIXAMO_BOSS_PLANS, MIXAMO_PLAYER, type EventTable, type Se
 
 export type V3 = [number, number, number];
 
+import type { MouthSpec } from "./mouth";
 export interface ClipSpec {
   /** Asset clip name (file basename / Blender action name, lower case). */
   clip: string;
@@ -32,6 +33,8 @@ export interface ClipSpec {
 }
 
 export interface Socket {
+  /** Line the part up with the body (not the bone) as it stands in the bind pose. */
+  upright?: boolean;
   bone: string;
   offset: V3;
   rot: V3;
@@ -47,6 +50,8 @@ export interface BoneKick {
 }
 
 export interface SkinnedConfig {
+  /** Where the mouth is, for talking (chars/mouth.ts). */
+  mouth?: MouthSpec;
   name: "player" | "boss";
   /** Converted asset, served from public/. */
   glb: string;
@@ -126,6 +131,7 @@ export const PLAYER_SKIN: SkinnedConfig = {
   twist: {
   },
   // offset / rot: fallback when the hand has no finger bones for `auto`.
+  mouth: { at: [-0.4, 4.58, 7.03], up: [0.106, 7.688, -6.118], forward: [0.1, 6.118, 7.689] },
   sword: {
     bone: "RightHand",
     offset: [0, 0.08, 0.02],
@@ -159,7 +165,7 @@ export const PLAYER_SKIN: SkinnedConfig = {
     mikiri: { clip: "mikiri", fit: 1.05, alt: ["dodge_forward", "dodge"] },
     revive: { clip: "get_up", fit: 1.35, alt: ["idle"], warpK: 4 },
     reviveBurst: { clip: "power_up", fit: 1.15, alt: ["idle"], warpK: 4 },
-    perfect: { clip: "draw", fit: 0.45, alt: ["idle"] },
+    perfect: { clip: "counter", fit: 0.75, alt: ["draw", "idle"] },
     thrown: { clip: "thrown", fit: 1.9, alt: ["knockdown", "death"] },
     deathblow: { clip: "deathblow", fit: 1.45, alt: ["finisher"] },
     // Abilities (keys 1-3): firecrackers flung from the hand, the blade raised as the curse takes it,
@@ -184,12 +190,12 @@ export const PLAYER_SKIN: SkinnedConfig = {
     "*>finisher": 0.12,
     "*>death": 0.1,
   },
-  events: MIXAMO_PLAYER,
+  events: { ...MIXAMO_PLAYER, calm_walk: { footsteps: [0.05, 0.55] }, calm_run: { footsteps: [0.1, 0.6] } },
   mocap: ["attack1", "attack2", "attack3"],
   kicks: SPINE_KICK,
   attach: [],
   cloth: [],
-  trail: { color: 0xbfd6ff, intensity: 1.1 },
+  trail: { color: 0xbfd6ff, intensity: 0.5 },
   gourd: { bone: "LeftHand", offset: [0.0, 0.07, 0.035], rot: [0, 0, 0], scale: 1, during: ["heal"] },
   // Cold moon-silver edge (ART_DIRECTION.md: the rim is cold; warmth only comes from lanterns and sparks).
   rim: { color: 0xb4c8ff, strength: 0.2 },
@@ -204,6 +210,7 @@ export const BOSS_SKIN: SkinnedConfig = {
   yawOffset: 0,
   capsuleR: 0.41,
   bones: { hips: "Hips", chest: "Spine2", head: "Head", leftLeg: "LeftLeg", rightLeg: "RightLeg" },
+  mouth: { at: [-0.05, 2.55, 11.53], up: [0.137, 7.822, -1.102], forward: [0.022, 1.101, 7.823] },
   sword: {
     bone: "RightHand",
     offset: [0, 0.09, 0.02],
@@ -265,6 +272,11 @@ export const BOSS_SKIN: SkinnedConfig = {
     { part: "head", bone: "Head", offset: [0, -0.05, 0.0], rot: [0, 0, 0], scale: 1.12 },
     { part: "sodeR", bone: "RightShoulder", offset: [-0.08, -0.02, 0], rot: [0, 0, 0], scale: 1.08 },
     { part: "sodeL", bone: "LeftShoulder", offset: [0.08, -0.02, 0], rot: [0, 0, 0], scale: 1.08 },
+    { part: "kusazuri", bone: "Hips", offset: [0, 0, 0], rot: [0, 0, 0], scale: 1.05, upright: true },
+    { part: "suneate", bone: "LeftLeg", offset: [0, 0, 0], rot: [0, 0, 0], scale: 1.1, upright: true },
+    { part: "suneate", bone: "RightLeg", offset: [0, 0, 0], rot: [0, 0, 0], scale: 1.1, upright: true },
+    { part: "kasa", bone: "Head", offset: [0, 0, 0], rot: [0, 0, 0], scale: 1.05, upright: true },
+    { part: "gourd", bone: "Hips", offset: [0, 0, 0], rot: [0, 0, 0], scale: 1.05, upright: true },
   ],
   // Tattered cape pinned across the upper back.
   cloth: [{ index: 0, socket: { bone: "Spine2", offset: [0, -0.12, 0], rot: [0, 0, 0], scale: 1.2 } }],

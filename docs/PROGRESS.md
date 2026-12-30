@@ -196,3 +196,66 @@ One entry per plan step in `docs/05-PLAN.md`. Agent name is the model that did t
 - **Done:** snow floor mesh reduced (887k to 782k triangles per frame in the measured view); phones, tablets and entry-level graphics start on Low; Low keeps the fight-sized shadow box; weak laptops may render down to 60%, dense screens not below 75%; Auto drops to Low if still under 38 fps at the smallest size.
 - **Measured (Iris Xe, 1280x720, another game running in the browser):** Low at 65% about 17 ms a frame; emulated phone 844x390 held 60 fps. Per-feature timings varied too much to compare.
 - **Not run:** real phone or weak laptop; the automatic drop to Low.
+
+## Scenery and power-up
+- **Agent:** Claude Sonnet 5.6
+- **Done:** mountains are dark silhouettes on every side; the parapet now surrounds the roof; power-up mid-swing drops to guard and raises the blade (new hand-authored `power_up` clip) as the curse ignites.
+- **Tools:** Blender 5.2.6 unpacked in `~/Development/blender-5.2.6-linux-x64` (not yet used for game assets).
+- **Checked:** build, three test tools, screenshots.
+- **Not run:** human play check.
+
+## Places, gate and HUD
+- **Agent:** Claude Sonnet 5.6
+- **Done:** three story places (gate, bamboo way, keep) from Blender-built pieces; gate opens after Jinpachi and at the spare ending; prologue filmed at the gate; location title cards; four new voiced lines (Chatterbox); sharp mountain silhouettes; new parapet; health bars at top (desktop); off hand stays on the hilt; teaching hint styled and centred (it had no style before).
+- **Checked:** build, combat/mech/fairness tools, screenshots, click-through from the menu into the first fight.
+- **Not run:** human play, listening to the voices, full playthrough of all chapters, phone check of the new places.
+- **Not done:** sword swings were not re-animated in Blender; existing voice lines were not re-recorded.
+
+## Swings, mouths, sky
+- **Agent:** Claude Sonnet 5.6
+- **Done:** three cuts and guard keyframed in Blender (`tools/blender/swords.py`); speaking characters move their mouths with the recording; heaped clouds and distant black bird flocks; scanned stone, plaster, timber and tile on the story sets; gate banks rebuilt solid; keep raised to ground level in the gate and grove; motion blur is a 0-100% slider; cutscene shots split so the speaker is on screen; Jinpachi/Masatora lines play before the fall.
+- **Checked:** build, combat/mech/fairness, screenshots of swings, mouths, sets and every cutscene shot.
+- **Not run:** human play, listening to voices with mouths, phone performance.
+- **Not done:** new voice generator (Krea speech models need a paid plan).
+
+## Walking the story
+- **Agent:** Claude Sonnet 5.6
+- **Done:** after Jinpachi and Kagemaru there is no cutscene: the gate opens and the player walks to the next duel, hearing the lines on the way; both endings stay on the keep roof (Masatora speaks before the finisher, then lies dead); player health back to bottom-left; previous captured swings restored (Blender swings dropped on owner feedback); guard no longer bends the trunk at contact; voice sheet and importer for takes made in Krea.
+- **Checked:** build, combat/mech/fairness, headless walk of both roads, headless End ending.
+- **Not run:** human play, Spare ending after the change, touch controls while walking, phone.
+- **Known:** one boss model, so the beaten man is gone from view while his words play on the road; the free camera can clip the gate passing through.
+
+## Walk, cutscene, duel
+- **Agent:** Claude Sonnet 5.6
+- **Done:** narrator, then the player walks up to the gate, cutscene, duel, aftermath cutscene, walk, next cutscene, duel. Continue resumes on the road before the saved chapter. Paved road, red maples, rocks and lanterns (Blender); gate sound; CC0 recordings for sword, clash, flesh hit; hero mesh 45k to 110k triangles with 2048 textures; automatic resolution floor 0.82.
+- **Checked:** build, combat/mech/fairness, headless play of chapter 1 and 3 openings and both roads.
+- **Not run:** human play, listening to the new sounds, frame rate on the weak laptop or a phone.
+- **Not done:** new stances or swing clips from the reference video, mist, boss model detail.
+
+## One connected road, afterimage, mist, armour
+- **Agent:** Claude Sonnet 5.6
+- **Fixed:** after an aftermath cutscene the game had lost which place the player was in, so no gate opened and the next stage simply appeared. Road lamps moved off the walkway.
+- **Done:** gate yard, bamboo way and keep court stand in one line, with a second gate; no teleport between them (the third duel is now at the foot of the keep, one voice line re-recorded). Perfect dodge: longer slow motion, blurred afterimages, counter-slash clip. New Mixamo stance. Ground mist. General: tassets, shin guards, straw hat and gourd for Jinpachi.
+- **Checked:** build, combat/mech/fairness, headless walk of the whole road, captures of the dodge and the three bosses.
+- **Not run:** human play, frame rate on the weak laptop or a phone, listening.
+- **Not done:** new attack swings (the three in use are already great-sword captures); collision with trees and lamps inside a yard.
+
+## Waiting bosses, pines, Escape, lighter effects, depth of field
+- **Agent:** Claude Sonnet 5.6
+- **Fixed:** on the road the next boss ran the combat AI, walked out to the gate and could be walked through; he now waits in place.
+- **Done:** painted-needle pines; Escape opens settings (replaces O), including when the browser frees the mouse during play; fewer and dimmer curse and rage particles, less heat shimmer and colour fringing; depth of field, shallow in scenes, far-only in play, with a setting (off on Low).
+- **Checked:** build, combat/mech/fairness, headless captures, Escape open/close by keyboard.
+- **Not run:** frame rate on the weak laptop, Escape with a real captured mouse, human play.
+
+## Sheathed sword, wrists, new script and voices
+- **Agent:** Claude Sonnet 5.6
+- **Done:** sword rides in the hip scabbard outside fights, with a reach to draw and return it (walk, cutscenes, duel start, victory); unarmed idle, walk and run clips (Mixamo); walk is calm, the dodge key runs. Wrists limited when drawn (hit detection keeps the captured pose); off hand kept on the hilt; fainter swing trail. Dialogue rewritten; voices regenerated with Qwen3-TTS VoiceDesign.
+- **Checked:** build, combat/mech, headless captures of draw, sheathe, walk, run and a chapter.
+- **Not run:** human play; nobody has listened to the new voices (checked only by speech-to-text).
+- **Not done:** footstep timing on the new walk and run is estimated.
+
+## Walk, build, scabbard line, dialogue pauses, low-end speed
+- **Agent:** Claude Sonnet 5.6
+- **Done:** unarmed walk replaced ("Walking With A Swagger" was wrong; now Mixamo "Male Standard Walk"); shoulders drawn wider and arms/legs held off the centre line; sheathed hilt lined up with the scabbard; long quiet stretches cut out of the voice files and silent shots shortened; Low preset now uses diffuse-only scenery, no shadows or glow, less snow and a smaller render size, and is the Auto choice for Intel Iris/UHD graphics.
+- **Measured:** headless, this laptop (Iris Xe), 1280x720 window, uncapped: Medium about 10-13 fps, Low about 26-39 fps (readings vary run to run).
+- **Not run:** human play; no phone tested.

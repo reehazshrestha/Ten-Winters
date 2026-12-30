@@ -103,6 +103,9 @@ export function vitalityRegen(frac: number): number {
 }
 
 const WALK = 2.9;
+/** With the sword put away, between fights. */
+const CALM_WALK = 1.8;
+const CALM_RUN = 6;
 /** Side and back steps are slower, matched to their clips so the feet do not skate. */
 const STEP_WALK = 2.2;
 const GUARD_WALK = 1.7;
@@ -283,7 +286,17 @@ export class Player {
     this.guarding = !!input && input.isHeld("block") && (s === "move" || s === "block" || s === "deflect");
     const dodgeNow = () => this.startDodge(moving ? move : null, faceYaw, locked, dist, toT);
 
-    if (s === "move") {
+    if (s === "move" && this.calm) {
+      // Between fights: a walk, or a run while the dodge key is held. Nothing to swing.
+      this.guarding = false;
+      this.running = !!input && input.isHeld("dodge") && moving;
+      const speed = this.running ? CALM_RUN : CALM_WALK;
+      const tv = moving ? move.clone().normalize().multiplyScalar(speed * Math.min(1, move.length())) : new THREE.Vector3();
+      this.vel.lerp(tv, damp(8, dt));
+      if (moving) this.yaw = approachAngle(this.yaw, Math.atan2(move.x, move.z), dt * 9);
+      const want = this.running ? "run" : "idle";
+      if (this.clipNow !== want) this.setClip(want, 0.22);
+    } else if (s === "move") {
       if (input) {
         if (input.consume("dodge", BUFFER.dodge)) return dodgeNow();
         if (input.consume("attack", BUFFER.attack)) return this.startSwing(SWINGS[0], 0);
@@ -619,7 +632,13 @@ export class Player {
     this.events.push("land");
   }
 
+  /** Replaces the duelling square's edges while walking between places. */
+  /** Walking between places, sword put away. */
+  calm = false;
+  bounds: ((pos: THREE.Vector3) => void) | null = null;
+
   confine(): void {
+    if (this.bounds) return this.bounds(this.pos);
     this.pos.x = clamp(this.pos.x, -ARENA_HALF, ARENA_HALF);
     this.pos.z = clamp(this.pos.z, RIDGE_Z + 1.3, ARENA_HALF);
   }

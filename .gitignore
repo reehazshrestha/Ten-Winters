@@ -31,7 +31,10 @@ assets/source/*
 refs/
 
 # Personal soundtrack (not licensed for redistribution)
-public/assets/music/*
+
 !public/assets/music/README.md
 .venv-chatter/
 assets_src/mixamo/
+assets_src/voice_in/
+.venv-qwen/
+__pycache__/

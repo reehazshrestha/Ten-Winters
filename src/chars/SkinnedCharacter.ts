@@ -14,7 +14,11 @@
  * skeleton and in every track, the Hips' horizontal motion is stripped (root motion; gameplay moves
  * the fighter), and the katana plus reused procedural parts hang in bone sockets.
  */
+import { ARM_OUT, CALM, LEG_OUT, SHOULDER_WIDTH, DRAW_TIME, SAYA_DIR, SAYA_MOUTH } from "./scabbard";
+import { easeWrists, findWrists } from "./wrists";
+import { armourPart } from "./armour";
 import * as THREE from "three";
+import { addMouth } from "./mouth";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
@@ -180,7 +184,7 @@ export class SkinnedCharacter implements Fighter {
   /** Story body variant state (base material colours / root scale; gear groups; hidden cloth). */
   private readonly baseMats = new Map<THREE.MeshStandardMaterial, THREE.Color>();
   private readonly baseRootScale = new THREE.Vector3(1, 1, 1);
-  private readonly gear = { helmet: [] as THREE.Object3D[], horns: [] as THREE.Object3D[], menpo: [] as THREE.Object3D[] };
+  private readonly gear = { helmet: [] as THREE.Object3D[], horns: [] as THREE.Object3D[], menpo: [] as THREE.Object3D[], hat: [] as THREE.Object3D[] };
   private readonly hiddenCloths = new Set<number>();
   private shown = true;
 
@@ -219,6 +223,8 @@ export class SkinnedCharacter implements Fighter {
         o.castShadow = true;
         // Skinned bounds follow the bind pose: animated limbs would pop out of the frustum.
         o.frustumCulled = false;
+        // Armour seen at a grazing angle stays sharp.
+        for (const m of [(o as THREE.Mesh).material].flat() as THREE.MeshStandardMaterial[]) for (const tex of [m.map, m.normalMap, m.roughnessMap]) if (tex) tex.anisotropy = 8;
         if (cfg.rim) for (const m of [(o as THREE.Mesh).material].flat()) addRim(m as THREE.MeshStandardMaterial, this.rimColor, this.glowBody);
       }
     });
@@ -300,6 +306,8 @@ export class SkinnedCharacter implements Fighter {
       }
     }
     this.mixer = new THREE.AnimationMixer(model);
+    // The hero only: the general's body was captured with its own swings.
+    if (cfg.mocap) this.wrists = findWrists(this.bones);
 
     // Katana (and reused procedural parts) in bone sockets, in world metres.
     this.swordSocket = this.socket(cfg.sword);
@@ -318,7 +326,7 @@ export class SkinnedCharacter implements Fighter {
       return c;
     };
     for (const a of cfg.attach) {
-      const p = source.part(a.part);
+      const p = source.part(a.part) ?? armourPart(a.part);
       if (!p) continue;
       const s = this.socket(a);
       const g = p.clone();
@@ -327,12 +335,15 @@ export class SkinnedCharacter implements Fighter {
       g.traverse((m) => {
         const mesh = m as THREE.Mesh;
         if (mesh.isMesh) mesh.material = Array.isArray(mesh.material) ? mesh.material.map((x) => ownMaterial(x)) : ownMaterial(mesh.material);
-        if (m.name === "helmet" || m.name === "horns" || m.name === "menpo") this.gear[m.name].push(m);
+        if (m.name === "helmet" || m.name === "horns" || m.name === "menpo" || m.name === "hat") this.gear[m.name].push(m);
       });
       if (cfg.clothTint !== undefined && a.part === "scarfWrap")
         g.traverse((m) => {
           if ((m as THREE.Mesh).isMesh) (m as THREE.Mesh).material = tinted((m as THREE.Mesh).material as THREE.MeshStandardMaterial, cfg.clothTint!);
         });
+      // The hat and gourd belong to one story boss only.
+      if (g.name === "hat") g.visible = false;
+      if (g.name === "hat" && !this.gear.hat.includes(g)) this.gear.hat.push(g);
       s.add(g);
     }
     for (const c of cfg.cloth) {
@@ -356,6 +367,8 @@ export class SkinnedCharacter implements Fighter {
     for (let i = 0; i < 5; i++) this.colliders.push({ c: new THREE.Vector3(), r: 0.12 });
     this.rig.root.traverse((o) => (o.castShadow = true));
     this.baseRootScale.copy(this.rig.root.scale);
+    const head = this.bones.get("Head");
+    if (cfg.mouth && head) this.setMouth = addMouth(this.rig.root, head, cfg.mouth);
     this.collectBaseMaterials();
     // Blade analysis + time warps up front (they pose the mixer; never mid-fight).
     for (const n of new Set([...Object.keys(cfg.clips), ...Object.keys(cfg.plans ?? {})])) {
@@ -435,6 +448,7 @@ export class SkinnedCharacter implements Fighter {
     o.scale.setScalar(s.scale / ws);
     o.position.set(s.offset[0] / ws, s.offset[1] / ws, s.offset[2] / ws);
     o.rotation.set(s.rot[0], s.rot[1], s.rot[2]);
+    if (s.upright) o.quaternion.copy((bone ?? this.model).getWorldQuaternion(new THREE.Quaternion()).invert().multiply(this.rig.root.getWorldQuaternion(new THREE.Quaternion())));
     return o;
   }
 
@@ -505,6 +519,8 @@ export class SkinnedCharacter implements Fighter {
   }
 
   private spec(name: string): ClipSpec {
+    const calm = this.stowWant ? CALM[name] : undefined;
+    if (calm && this.clips.has(calm)) return { clip: calm, loop: true };
     const s = this.cfg.clips[name] ?? (this.clips.has(name) ? { clip: name } : null);
     if (s && this.clips.has(s.clip)) return s;
     const alt = s?.alt?.find((c) => this.clips.has(c));
@@ -863,7 +879,8 @@ export class SkinnedCharacter implements Fighter {
     if (w > 1e-3 && this.guardTarget) {
       const T = this.guardTarget;
       // Arms only for a body with its own guard pose: bending the trunk to the contact looked broken.
-      const trunk = !this.cfg.armsOnly;
+      // Not for a captured-swing body either: the hero keeps his back straight behind the guard.
+      const trunk = !this.cfg.armsOnly && !this.cfg.mocap;
       this.armIK(T, w, 0.08, 0.75, trunk);
       this.armIK(T, w, 0.08, 0.75, trunk);
       // The last few centimetres: the katana slides in the grip onto the contact.
@@ -1005,12 +1022,20 @@ export class SkinnedCharacter implements Fighter {
     if (right && left && fore && arm) {
       this.rig.root.updateMatrixWorld(true);
       const gap = left.getWorldPosition(new THREE.Vector3()).sub(right.getWorldPosition(new THREE.Vector3()));
-      weight = THREE.MathUtils.clamp((0.35 - gap.length()) / 0.12, 0, 1);
+      weight = THREE.MathUtils.clamp((0.35 - gap.length()) / 0.12, 0, 1) * THREE.MathUtils.clamp(1 - this.stow * 4, 0, 1);
       if (weight) grip = gap.applyQuaternion(right.getWorldQuaternion(new THREE.Quaternion()).invert());
+      // The captured swings hold the off hand loosely and often beside the hilt: put it on the
+      // handle itself, a fist below the sword hand.
+      if (grip && this.cfg.mocap) grip.set(0, -0.095, 0).applyQuaternion(this.sockQ);
     }
     this.applyAssist(dt);
     this.applyGuard();
-    if (grip) this.keepGrip(grip, weight);
+    this.gripWeight = grip ? weight : 0;
+    if (grip) {
+      this.gripLocal.copy(grip);
+      this.keepGrip(grip, weight);
+    }
+    this.applyStow(dt);
     this.armBones().forEach((b, i) => (this.lastArms[i] ??= new THREE.Quaternion()).copy(b.quaternion));
     this.lastSocket.p.copy(this.swordSocket.position);
     this.lastSocket.q.copy(this.swordSocket.quaternion);
@@ -1025,7 +1050,7 @@ export class SkinnedCharacter implements Fighter {
    */
   private applySprint(dt: number): void {
     this.sprintW += ((this.logical === "run" ? 1 : 0) - this.sprintW) * (1 - Math.exp(-dt * 10));
-    const w = this.sprintW;
+    const w = this.sprintW * (1 - this.stowWant);
     if (w < 0.01) return;
     const g = (n: string) => this.bones.get(n);
     const fwd = new THREE.Vector3(Math.sin(this.rig.yaw), 0, Math.cos(this.rig.yaw));
@@ -1066,6 +1091,15 @@ export class SkinnedCharacter implements Fighter {
   }
 
   private releaseT = 0;
+  private wrists: ReturnType<typeof findWrists> = [];
+  private readonly gripLocal = new THREE.Vector3();
+  private gripWeight = 0;
+  /** 0 the sword is in the hand, 1 it is in the scabbard; moves towards `stowWant`. */
+  private stow = 0;
+  private stowWant = 0;
+  private stowMoved = false;
+  private blade: THREE.Object3D[] | null = null;
+  private eased: { bone: THREE.Bone; q: THREE.Quaternion }[] = [];
   private readonly lastArms: THREE.Quaternion[] = [];
   private readonly lastSocket = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
 
@@ -1272,7 +1306,8 @@ export class SkinnedCharacter implements Fighter {
 
   /** Idle / walk pick a locomotion clip from the local velocity. */
   private locomotion(): void {
-    const L = this.cfg.locomotion;
+    const calm = this.stowWant && this.clips.has(CALM.idle);
+    const L = calm ? { ...this.cfg.locomotion, ...CALM, back: CALM.walk, left: CALM.walk, right: CALM.walk, turnLeft: undefined, turnRight: undefined } : this.cfg.locomotion;
     const cy = Math.cos(this.rig.yaw);
     const sy = Math.sin(this.rig.yaw);
     const fwd = this.rig.vel.x * sy + this.rig.vel.z * cy;
@@ -1485,6 +1520,7 @@ export class SkinnedCharacter implements Fighter {
 
   frame(dt: number): void {
     for (const c of this.cloths) c.cloth.updateMesh();
+    if (this.stow > 0) this.trail.clear();
     this.trail.update(dt, this.seenHilt, this.seenTip);
   }
 
@@ -1493,9 +1529,37 @@ export class SkinnedCharacter implements Fighter {
     this.rig.root.position.add(d);
     for (const c of this.cloths) c.cloth.mesh.position.copy(d);
     this.trail.mesh.position.copy(d);
+    this.easeForDrawing();
+  }
+
+  /**
+   * The wrists are limited for the eye only: hit detection keeps the captured pose, so the blade
+   * that connects is the one the duel was tuned with. Sword wrist first, then the off hand reaches
+   * for where the hilt ended up.
+   */
+  private easeForDrawing(): void {
+    if (!this.wrists.length) return;
+    const bones = [...this.wrists.flatMap((w) => [w.hand, w.fore]), this.bones.get("LeftArm")!];
+    bones.forEach((bone, i) => {
+      this.eased[i] ??= { bone, q: new THREE.Quaternion() };
+      this.eased[i].q.copy(bone.quaternion);
+    });
+    this.rig.root.updateMatrixWorld(true);
+    this.broaden();
+    easeWrists(this.wrists);
+    if (this.gripWeight) this.keepGrip(this.gripLocal.clone(), this.gripWeight);
+    easeWrists(this.wrists);
+    // The easing turned the hand, and the sword is its child: seat it in the scabbard again.
+    if (this.stow > 0) this.seatSword();
   }
 
   endRender(): void {
+    for (const w of this.widened) {
+      w.bone.position.copy(w.p);
+      w.bone.quaternion.copy(w.q);
+    }
+    this.widened.length = 0;
+    for (const e of this.eased) e.bone.quaternion.copy(e.q);
     this.rig.root.position.copy(this.simPos);
     this.rig.root.updateMatrixWorld(true);
   }
@@ -1516,6 +1580,126 @@ export class SkinnedCharacter implements Fighter {
     scene.add(this.rig.root);
     for (const c of this.cloths) scene.add(c.cloth.mesh);
     scene.add(this.trail.mesh);
+  }
+
+  /**
+   * Drawn only: the captured clips come from a slighter body. Shoulders go out from the collarbone,
+   * and with the sword away the arms hang clear of the trunk and the feet stop crossing.
+   */
+  private broaden(): void {
+    const calm = this.stowWant;
+    const forward = new THREE.Vector3(Math.sin(this.rig.yaw), 0, Math.cos(this.rig.yaw));
+    for (const [side, sign] of [["Left", 1], ["Right", -1]] as const) {
+      const arm = this.bones.get(`${side}Arm`);
+      const leg = this.bones.get(`${side}UpLeg`);
+      const foot = this.bones.get(`${side}Foot`);
+      if (arm) {
+        this.widened.push({ bone: arm, p: arm.position.clone(), q: arm.quaternion.clone() });
+        arm.position.multiplyScalar(SHOULDER_WIDTH);
+        if (calm) turnBone(arm, new THREE.Quaternion().setFromAxisAngle(forward, sign * ARM_OUT));
+      }
+      if (calm && leg && foot) {
+        for (const bone of [leg, foot]) this.widened.push({ bone, p: bone.position.clone(), q: bone.quaternion.clone() });
+        turnBone(leg, new THREE.Quaternion().setFromAxisAngle(forward, sign * LEG_OUT));
+        turnBone(foot, new THREE.Quaternion().setFromAxisAngle(forward, -sign * LEG_OUT));
+      }
+    }
+  }
+
+  private readonly widened: { bone: THREE.Bone; p: THREE.Vector3; q: THREE.Quaternion }[] = [];
+
+  /** Put the sword away or take it out; `instant` skips the reach. */
+  setSheathed(on: boolean, instant = false): void {
+    this.stowWant = on && this.wrists.length ? 1 : 0;
+    if (instant) this.stow = this.stowWant;
+  }
+
+  get sheathed(): boolean {
+    return this.stowWant === 1;
+  }
+
+  /** The hand goes to the hip, the sword changes keeper there, the hand comes away. */
+  private applyStow(dt: number): void {
+    if (this.stow !== this.stowWant) {
+      const step = dt / DRAW_TIME;
+      this.stow = this.stowWant ? Math.min(1, this.stow + step) : Math.max(0, this.stow - step);
+    }
+    if (this.stow <= 0) {
+      if (this.stowMoved) {
+        this.stowMoved = false;
+        this.swordSocket.position.copy(this.sockPos);
+        this.swordSocket.quaternion.copy(this.sockQ);
+        this.showSteel(true);
+      }
+      return;
+    }
+    this.stowMoved = true;
+    const reach = THREE.MathUtils.smoothstep(1 - Math.abs(this.stow * 2 - 1), 0, 1);
+    const arm = this.bones.get("RightArm");
+    const fore = this.bones.get("RightForeArm");
+    const hand = this.bones.get("RightHand");
+    if (reach > 0.001 && arm && fore && hand) {
+      this.rig.root.updateMatrixWorld(true);
+      this.swordSocket.position.copy(this.sockPos);
+      this.swordSocket.quaternion.copy(this.sockQ);
+      this.swordSocket.updateWorldMatrix(false, false);
+      const seat = this.sayaSeat();
+      const wrist = hand.getWorldPosition(new THREE.Vector3());
+      const goal = seat.position.clone().sub(this.swordSocket.getWorldPosition(new THREE.Vector3())).multiplyScalar(reach).add(wrist);
+      for (const bone of [fore, arm]) this.untwisted.push({ bone, p: bone.position.clone(), q: bone.quaternion.clone() });
+      const at = new THREE.Vector3();
+      for (let i = 0; i < 10; i++)
+        for (const bone of [fore, arm]) {
+          const pivot = bone.getWorldPosition(new THREE.Vector3());
+          const from = hand.getWorldPosition(at).sub(pivot).normalize();
+          turnBone(bone, new THREE.Quaternion().setFromUnitVectors(from, goal.clone().sub(pivot).normalize()));
+        }
+    }
+    this.seatSword();
+  }
+
+  /** The sword's place when it is in the scabbard: guard at the mouth, blade running down it. */
+  private sayaSeat(): { position: THREE.Vector3; quaternion: THREE.Quaternion } {
+    const hips = this.bones.get("Hips")!;
+    const mouth = hips.localToWorld(SAYA_MOUTH.clone());
+    const dir = SAYA_DIR.clone().transformDirection(hips.matrixWorld);
+    return {
+      position: mouth.addScaledVector(dir, -this.cfg.sword.tsuba),
+      quaternion: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir),
+    };
+  }
+
+  private seatSword(): void {
+    const socket = this.swordSocket;
+    const parent = socket.parent!;
+    this.rig.root.updateMatrixWorld(true);
+    socket.position.copy(this.sockPos);
+    socket.quaternion.copy(this.sockQ);
+    socket.updateWorldMatrix(false, false);
+    const k = THREE.MathUtils.smoothstep(this.stow, 0.38, 0.62);
+    const seat = this.sayaSeat();
+    const position = socket.getWorldPosition(new THREE.Vector3()).lerp(seat.position, k);
+    const quaternion = socket.getWorldQuaternion(new THREE.Quaternion()).slerp(seat.quaternion, k);
+    socket.position.copy(parent.worldToLocal(position));
+    socket.quaternion.copy(parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(quaternion));
+    socket.updateMatrixWorld(true);
+    this.showSteel(this.stow < 0.62);
+  }
+
+  /** The blade itself is hidden once it is inside the scabbard; hilt and guard stay. */
+  private showSteel(on: boolean): void {
+    this.blade ??= (() => {
+      const found: THREE.Object3D[] = [];
+      this.swordSocket.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry.computeBoundingBox();
+        const box = mesh.geometry.boundingBox!;
+        if (box.min.y > this.cfg.sword.tsuba - 0.03 && box.max.y > this.cfg.sword.tsuba + 0.3) found.push(mesh);
+      });
+      return found;
+    })();
+    for (const o of this.blade) o.visible = on;
   }
 
   /** Cutscene close-ups put the blade away: at that range it crosses the frame as a pale bar. */
@@ -1549,12 +1733,16 @@ export class SkinnedCharacter implements Fighter {
     for (const c of this.cloths) for (const m of [c.cloth.mesh.material].flat()) add(m);
   }
 
+  /** How far the mouth is open, 0..1. */
+  setMouth: (open: number) => void = () => {};
+
   /** Story variant on a skinned body: height, missing gear, hidden cape and cloth tint. */
   setVariant(v: BodyVariant | null): void {
     this.rig.root.scale.copy(this.baseRootScale).multiplyScalar(v?.height ?? 1);
     for (const o of this.gear.helmet) o.visible = !v?.noHelmet;
     for (const o of this.gear.horns) o.visible = !v?.noHelmet && !v?.noHorns;
     for (const o of this.gear.menpo) o.visible = !v?.noMenpo;
+    for (const o of this.gear.hat) o.visible = !!v?.noHelmet;
     this.hiddenCloths.clear();
     if (v?.noCape) this.hiddenCloths.add(0);
     const t = v?.tint ?? [1, 1, 1];

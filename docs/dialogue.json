@@ -2,316 +2,344 @@
  {
   "id": "c00_01",
   "speaker": "NARRATOR",
-  "text": "Ten winters ago, a dying lord gave one last order. Close the gate. Let no one in.",
-  "direction": "slow, old, tired",
+  "text": "Ten winters ago, fever took the lower town. A frightened lord gave one order. Shut the gate.",
+  "direction": "low and slow, like an old man telling something he still cannot forgive himself for",
   "scene": "C00"
  },
  {
   "id": "c00_02",
   "speaker": "NARRATOR",
-  "text": "Outside it, in the snow, stood his own people. Among them... a boy of twelve.",
-  "direction": "quieter on the last sentence",
+  "text": "By morning there were seventy names that nobody would say. One boy kept one of them.",
+  "direction": "quiet and heavy, a long breath before the last sentence",
   "scene": "C00"
  },
  {
   "id": "c00_03",
   "speaker": "REN",
-  "text": "We knocked until my mother's hands stopped moving.",
-  "direction": "low, controlled",
+  "text": "Aya Kurose. I knocked until my hands split. Hers had already stopped.",
+  "direction": "soft and tight, holding back tears, never raising his voice",
+  "scene": "C00"
+ },
+ {
+  "id": "c00_04",
+  "speaker": "NARRATOR",
+  "text": "Tonight the boy is a man. He has not come to knock.",
+  "direction": "grave and certain, slow, with a pause between the sentences",
   "scene": "C00"
  },
  {
   "id": "c01_01",
   "speaker": "JINPACHI",
-  "text": "Road's closed, boy. Been closed a long time.",
-  "direction": "gravelly, lazy",
+  "text": "Go back down, traveller. Nothing up here but snow and old men.",
+  "direction": "drunk and weary, rough, half amused, slow",
   "scene": "C01"
  },
  {
   "id": "c01_02",
   "speaker": "REN",
-  "text": "You dropped the bar on that gate. I heard your voice through the wood.",
-  "direction": "flat, certain",
+  "text": "You sang to yourself while you dropped the bar. I still hear the song.",
+  "direction": "flat and cold, each word placed, anger held completely still",
   "scene": "C01"
  },
  {
   "id": "c01_03",
   "speaker": "JINPACHI",
-  "text": "No... The little one. With the red cord.",
-  "direction": "shaken, pause first",
+  "text": "That song... No. The boy. The little boy with his mother's cord.",
+  "direction": "shocked, the laughter gone, voice breaking, long pause after the first words",
   "scene": "C01"
  },
  {
   "id": "c01_04",
   "speaker": "JINPACHI",
-  "text": "I had orders. God help me, I had orders!",
-  "direction": "small",
+  "text": "I never took it off. Ten years. Do you know what that weighs?",
+  "direction": "pleading, ashamed, close to weeping",
   "scene": "C01"
  },
  {
   "id": "c01_05",
   "speaker": "JINPACHI",
-  "text": "If you lived... then what was any of it for? Draw your sword!",
-  "direction": "rising to a shout",
+  "text": "No! If you lived, then she might have too. Draw, before I hear any more!",
+  "direction": "a desperate shout that rises to a roar, terrified of the truth",
   "scene": "C01"
  },
  {
   "id": "c02_01",
   "speaker": "JINPACHI",
-  "text": "Do it. I have waited ten years for someone to do it.",
-  "direction": "breathless",
+  "text": "There. Finish it. I have been waiting on someone to.",
+  "direction": "badly wounded, breathless, relieved, almost gentle",
   "scene": "C02"
  },
  {
   "id": "c02_02",
   "speaker": "REN",
-  "text": "My mother waited. In the snow. Who gave the order?",
-  "direction": "anger held back",
+  "text": "Not until you say who gave the word.",
+  "direction": "low, shaking with restrained fury",
   "scene": "C02"
  },
  {
   "id": "c02_03",
   "speaker": "JINPACHI",
-  "text": "The lord spoke it. Masatora swore to it. And an oath to a dead man can't be taken back.",
-  "direction": "each sentence slower",
+  "text": "Our lord spoke it. Masatora swore to it. And nobody can release a man from an oath to the dead.",
+  "direction": "weak and slow, each sentence harder to say than the last",
+  "scene": "C02"
+ },
+ {
+  "id": "c02_04",
+  "speaker": "JINPACHI",
+  "text": "Take her cord. Go up by the bamboo. The masked one will not let you pass... he knows too much.",
+  "direction": "fading, urgent, struggling for breath",
+  "scene": "C02"
+ },
+ {
+  "id": "c02_05",
+  "speaker": "REN",
+  "text": "Then live with it, gatekeeper. I am not doing that for you.",
+  "direction": "quiet and hard, tired, a mercy that does not sound like one",
   "scene": "C02"
  },
  {
   "id": "c03_01",
   "speaker": "KAGEMARU",
-  "text": "You carry his cord. So the drunk finally opened his mouth.",
-  "direction": "cold, amused",
+  "text": "Her cord on your wrist. So the old drunk finally sobered up.",
+  "direction": "dry, mocking, soft and dangerous, amused",
   "scene": "C03"
  },
  {
   "id": "c03_02",
   "speaker": "REN",
-  "text": "Stand aside. My quarrel is with Masatora.",
-  "direction": "steady",
+  "text": "Move. My quarrel is with your general.",
+  "direction": "steady, impatient, firm",
   "scene": "C03"
  },
  {
   "id": "c03_03",
   "speaker": "KAGEMARU",
-  "text": "Everyone's quarrel is with Masatora. I am why none of them reach him.",
-  "direction": "soft",
+  "text": "Everyone's quarrel is with the general. I am the reason none of it reaches him.",
+  "direction": "silky, confident, unhurried menace",
   "scene": "C03"
  },
  {
   "id": "c03_04",
   "speaker": "KAGEMARU",
-  "text": "I stood outside that gate too. I climbed back in. You should have done the same.",
-  "direction": "bitter",
+  "text": "I was out there too, boy. I climbed back in over the dead. I did not waste it on knocking.",
+  "direction": "bitter and intense, old pain showing under contempt",
   "scene": "C03"
  },
  {
   "id": "c03_05",
   "speaker": "REN",
-  "text": "Then you know why I won't stop.",
-  "direction": "quiet",
+  "text": "You left them there. I will not.",
+  "direction": "very quiet, disgusted, final",
   "scene": "C03"
  },
  {
   "id": "c04_01",
   "speaker": "KAGEMARU",
-  "text": "Read it. I never could make him read it.",
-  "direction": "weak",
+  "text": "Inside my coat. Take it. I could never make myself give it to him.",
+  "direction": "dying, faint, full of regret",
   "scene": "C04"
  },
  {
   "id": "c04_02",
   "speaker": "HOSHINO",
-  "text": "Masatora. The fever has passed. I was wrong to fear them. Open the gate at dawn.",
-  "direction": "warm, frail",
+  "text": "Masatora. The fever has passed, and so has my fear. Forgive me for it. Open the gate at dawn.",
+  "direction": "a kind dying nobleman reading his own letter, frail, warm, tender, very slow",
   "scene": "C04"
  },
  {
   "id": "c04_03",
   "speaker": "REN",
-  "text": "It was never sent. She died... and it was never sent.",
-  "direction": "barely voiced",
+  "text": "At dawn. It was never sent. She only had to live until dawn.",
+  "direction": "stunned whisper, voice cracking, barely able to finish",
   "scene": "C04"
  },
  {
   "id": "c04_04",
   "speaker": "KAGEMARU",
-  "text": "The lord died before dawn. I found it. A captain who opened the gate then would have had to answer for the dead.",
-  "direction": "ashamed",
+  "text": "The lord was dead. The captain who brought that out would answer for every body. I was that captain.",
+  "direction": "confessing, ashamed, broken, halting",
+  "scene": "C04"
+ },
+ {
+  "id": "c04_05",
+  "speaker": "KAGEMARU",
+  "text": "He stands at the foot of the keep every night, watching that gate. Go. Make him read it.",
+  "direction": "using the last of his strength, pleading",
   "scene": "C04"
  },
  {
   "id": "c05_01",
   "speaker": "MASATORA",
-  "text": "Ten years I have guarded that gate. No one has passed it. Not once.",
-  "direction": "deep, formal",
+  "text": "Ten winters I have kept it. No one has passed. Not once.",
+  "direction": "very deep, formal, proud and exhausted",
   "scene": "C05"
  },
  {
   "id": "c05_02",
   "speaker": "REN",
-  "text": "You guarded it against children.",
-  "direction": "sharp",
+  "text": "You kept it against children.",
+  "direction": "cutting, cold, contemptuous",
   "scene": "C05"
  },
  {
   "id": "c05_03",
   "speaker": "MASATORA",
-  "text": "I kept my word! Without it, I am only the man who did this.",
-  "direction": "the crack shows on 'only'",
+  "text": "I kept my word! Take that from me and what stands here is only a murderer.",
+  "direction": "commanding roar that cracks into anguish on the last words",
   "scene": "C05"
  },
  {
   "id": "c05_04",
   "speaker": "REN",
-  "text": "He took it back. Read it.",
-  "direction": "urgent",
+  "text": "He took it back. It is written here. Read it.",
+  "direction": "urgent, pleading for him to listen",
   "scene": "C05"
  },
  {
   "id": "c05_05",
   "speaker": "MASATORA",
-  "text": "No. If that is true... No! Come, then. Prove it with steel!",
-  "direction": "denial into roar",
+  "text": "A forgery. It must be. It must! Come, then. Take my oath from me with steel!",
+  "direction": "denial, shaking, then an enraged shout",
   "scene": "C05"
  },
  {
   "id": "c06_01",
   "speaker": "MASATORA",
-  "text": "I swore!",
-  "direction": "raw shout",
+  "text": "I swore it to him!",
+  "direction": "raw anguished scream of a proud old warrior",
   "scene": "C06"
  },
  {
   "id": "c06_02",
   "speaker": "MASATORA",
-  "text": "I will not have done it for nothing!",
-  "direction": "roar",
+  "text": "It cannot have been for nothing!",
+  "direction": "desperate furious roar, voice breaking",
   "scene": "C06"
  },
  {
   "id": "c07_01",
   "speaker": "MASATORA",
-  "text": "Read it to me.",
-  "direction": "exhausted, gentle",
+  "text": "My eyes are no good now. Read it to me... please.",
+  "direction": "defeated, gentle, frail, humble for the first time",
   "scene": "C07"
  },
  {
   "id": "c07_02",
   "speaker": "REN",
   "text": "Open the gate at dawn.",
-  "direction": "steady, then softer",
+  "direction": "reading softly and steadily, forgiving nothing, voice trembling slightly",
   "scene": "C07"
  },
  {
   "id": "c08a_01",
   "speaker": "MASATORA",
-  "text": "It is late for dawn.",
-  "direction": "quiet",
+  "text": "It is ten years late for dawn.",
+  "direction": "quiet, full of shame",
   "scene": "C08A"
  },
  {
   "id": "c08a_02",
   "speaker": "REN",
-  "text": "Open it anyway.",
-  "direction": "warm",
+  "text": "Then do not make it wait one more. Open it.",
+  "direction": "warm, tired, releasing his anger",
   "scene": "C08A"
  },
  {
   "id": "c08b_01",
   "speaker": "MASATORA",
-  "text": "Then you keep it now.",
-  "direction": "calm",
+  "text": "Good. Then you have something to keep now.",
+  "direction": "calm, dying, knowing, faintly pitying",
   "scene": "C08B"
  },
  {
   "id": "c08b_02",
   "speaker": "REN",
-  "text": "The gate is shut. And nobody is waiting.",
-  "direction": "hollow",
+  "text": "The gate is shut. And I am the one standing inside it.",
+  "direction": "hollow, numb, horrified realisation, slow",
   "scene": "C08B"
  },
  {
   "id": "b_ren_hurt",
   "speaker": "REN",
   "text": "Not yet.",
-  "direction": "strained",
+  "direction": "a strained grunt through pain",
   "scene": "bark"
  },
  {
   "id": "b_ren_revive",
   "speaker": "REN",
-  "text": "I'm not knocking again.",
-  "direction": "through teeth",
+  "text": "I am not dying at another gate!",
+  "direction": "fierce, through clenched teeth, rising",
   "scene": "bark"
  },
  {
   "id": "b_ren_surge",
   "speaker": "REN",
   "text": "Burn with me!",
-  "direction": "battle cry",
+  "direction": "a full battle cry",
   "scene": "bark"
  },
  {
   "id": "b_jin_start",
   "speaker": "JINPACHI",
-  "text": "Come on!",
-  "direction": "shout",
+  "text": "Come on, then!",
+  "direction": "a big rough shout",
   "scene": "bark"
  },
  {
   "id": "b_jin_hit",
   "speaker": "JINPACHI",
-  "text": "Hah! Good arm.",
-  "direction": "surprised",
+  "text": "Hah! Who taught you that?",
+  "direction": "surprised, out of breath, rough",
   "scene": "bark"
  },
  {
   "id": "b_jin_win",
   "speaker": "JINPACHI",
-  "text": "Go home, boy.",
-  "direction": "sad",
+  "text": "Go home, boy. Please.",
+  "direction": "sorrowful, heavy",
   "scene": "bark"
  },
  {
   "id": "b_kag_start",
   "speaker": "KAGEMARU",
-  "text": "Too slow.",
-  "direction": "cold",
+  "text": "Too loud.",
+  "direction": "cold calm mutter",
   "scene": "bark"
  },
  {
   "id": "b_kag_vanish",
   "speaker": "KAGEMARU",
   "text": "Behind you.",
-  "direction": "whisper",
+  "direction": "a sly close whisper",
   "scene": "bark"
  },
  {
   "id": "b_kag_win",
   "speaker": "KAGEMARU",
-  "text": "Outside you stay.",
-  "direction": "cold",
+  "text": "Stay outside.",
+  "direction": "cold, bitter",
   "scene": "bark"
  },
  {
   "id": "b_mas_start",
   "speaker": "MASATORA",
   "text": "None shall pass!",
-  "direction": "command",
+  "direction": "a thundering command",
   "scene": "bark"
  },
  {
   "id": "b_mas_peril",
   "speaker": "MASATORA",
   "text": "Kneel!",
-  "direction": "bark",
+  "direction": "a savage bark",
   "scene": "bark"
  },
  {
   "id": "b_mas_win",
   "speaker": "MASATORA",
   "text": "The gate holds.",
-  "direction": "weary",
+  "direction": "weary, without any joy",
   "scene": "bark"
  }
 ]

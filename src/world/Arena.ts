@@ -24,6 +24,9 @@ import { grime } from "./grime";
 import { canvasTexture, LIGHT_DIR, MOON_R, SUN_DIR, snowify, type SnowOpts } from "./materials";
 import { makeSnowField } from "./SnowField";
 import { Surround } from "./Surround";
+import { Stages, type StageId } from "./Stages";
+import { Mist } from "./Mist";
+import { Birds } from "./Birds";
 
 export const ARENA_HALF = 11.2;
 export const RIDGE_Z = -13.2;
@@ -87,7 +90,9 @@ vec3 horizonCol(vec3 d) {
   vec2 hz = normalize(d.xz + 1e-5);
   float toward = max(dot(hz, normalize(uSun.xz)), 0.0);
   vec3 c = uHorizon;
-  c += uBandWide * pow(toward, 3.0);
+  // The glow runs right round the horizon (brightest under the moon), so the black ranges cut
+  // a sharp line against it in every direction.
+  c += uBandWide * (0.55 + 0.45 * pow(toward, 3.0));
   c += uBandCore * pow(toward, 24.0);
   return c;
 }
@@ -128,19 +133,30 @@ vec3 skyCol(vec3 d, bool clouds) {
     c = mix(c, surf * mc, disk);
   }
   if (clouds) {
-    // Storm cloud: a ragged deck tearing across the sky with the wind, its edges silvered where
-    // they pass in front of the moon; a low dark bank lies along the horizon.
+    // Heaped cloud drifting with the wind: warped noise for the billows, a second sample stepped
+    // toward the moon/sun to light one side and shade the other, thin cirrus above, and a low dark
+    // bank along the horizon.
     float glow = pow(s, 14.0);
     if (y > -0.02) {
-      vec2 q = d.xz / (y + 0.09);
-      vec2 w = vec2(uTime * 0.028, -uTime * 0.012);
-      float cl = fbm(q * vec2(0.55, 0.9) + w) * fbm(q * vec2(1.4, 2.1) - w * 1.7 + 3.0);
-      cl = smoothstep(0.2, 0.5, cl) * smoothstep(-0.01, 0.06, y) * (1.0 - smoothstep(0.55, 0.9, y));
+      vec2 q = d.xz / (y + 0.16) * 0.95;
+      vec2 w = vec2(uTime * 0.012, -uTime * 0.005);
+      vec2 warp = vec2(fbm(q * 0.9 + w), fbm(q * 0.9 - w + 5.2));
+      vec2 p = q + warp * 1.7 + w * 1.5;
+      float n = fbm(p) * 0.78 + fbm(p * 3.3 - w * 4.0) * 0.22;
+      float cl = smoothstep(0.43, 0.7, n) * smoothstep(-0.01, 0.07, y) * (1.0 - smoothstep(0.6, 0.95, y));
       // Keep the moon itself clear: the cloud parts round it (a hole in the deck).
-      cl *= smoothstep(0.1, 0.32, ang);
-      vec3 cc = mix(uCloud, uCloud + uBandWide * 0.7, pow(s, 6.0));
-      c = mix(c, cc, cl * 0.92);
-      c += vec3(0.55, 0.62, 0.78) * glow * cl * (1.0 - cl) * 3.0 * mc;
+      cl *= smoothstep(0.07, 0.24, ang);
+      vec2 toSun = normalize(uSun.xz - d.xz + 1e-4) * 0.22;
+      float nS = fbm(p + toSun) * 0.78 + fbm((p + toSun) * 3.3 - w * 4.0) * 0.22;
+      float lit = clamp((n - nS) * 5.0 + 0.45, 0.0, 1.0);
+      vec3 shade = mix(uCloud * 0.55, uZenith, 0.25);
+      vec3 bright = uCloud * 1.5 + uBandWide * 0.9 + uHorizon * 0.55;
+      vec3 cc = mix(shade, bright, lit * (1.0 - smoothstep(0.6, 0.85, n) * 0.5));
+      float cirrus = smoothstep(0.5, 0.85, fbm(vec2(q.x * 0.5 + warp.y, q.y * 3.2) + w * 2.5)) * smoothstep(0.08, 0.3, y);
+      c += bright * cirrus * 0.22 * (1.0 - cl);
+      c = mix(c, cc, cl * 0.94);
+      // Silver lining where thin cloud passes in front of the light.
+      c += vec3(0.55, 0.62, 0.78) * glow * cl * (1.0 - cl) * 4.0 * mc;
     }
     float bank = (1.0 - smoothstep(-0.01, 0.05, y)) * smoothstep(0.35, 0.6, fbm(vec2(atan(d.x, d.z) * 6.0, y * 30.0)));
     c = mix(c, hor * 0.7, bank * 0.6);
@@ -262,13 +278,13 @@ function makeMountains(): THREE.Group {
           float depth = clamp((vTop - vW.y) / ${(Ly.h * 0.9).toFixed(1)}, 0.0, 1.0);
           float snow = smoothstep(0.35, 0.75, gully + (1.0 - depth) * 0.35 - depth * 0.3);
           vec3 rock = vec3(${Ly.dark.join(",")});
-          vec3 snowLit = vec3(0.13, 0.16, 0.23) * (uHorizon * 30.0 + 0.5) * vLit * (1.0 - toMoon);
+          vec3 snowLit = vec3(0.012, 0.016, 0.03) * vLit; // a hint of relief only
           vec3 c = mix(rock, rock + snowLit, snow);
           // Backlit ranges right under the moon: a hair of silver along the ridge.
           float sharpMoon = pow(max(dot(normalize(d.xz), normalize(uSun.xz)), 0.0), 40.0);
           float edge = smoothstep(vTop - ${(Ly.h * 0.025).toFixed(1)}, vTop, vW.y);
           c += vec3(0.3, 0.34, 0.42) * edge * sharpMoon * moonCol();
-          float haze = ${Ly.haze.toFixed(2)} * (0.75 + 0.25 * toMoon) + (1.0 - smoothstep(${(CLOUD_Y - 10).toFixed(1)}, ${(Ly.base + Ly.h * 0.4).toFixed(1)}, vW.y)) * 0.35;
+          float haze = ${Ly.haze.toFixed(2)} + (1.0 - smoothstep(${(CLOUD_Y - 10).toFixed(1)}, ${(Ly.base + Ly.h * 0.4).toFixed(1)}, vW.y)) * 0.35;
           c = mix(c, horizonCol(d), clamp(haze, 0.0, 1.0));
           gl_FragColor = vec4(c, 1.0);
         }`,
@@ -304,6 +320,8 @@ export interface Lantern {
   halo: THREE.Sprite;
   /** Rest orientation; the swing is applied on top. */
   rest: THREE.Quaternion;
+  /** Where it was built, before being moved off the story's road. */
+  home?: number;
 }
 
 /** Lantern paper emissive (blooms above the 0.9 threshold) and the warm pool it throws. */
@@ -383,6 +401,9 @@ export class Arena {
     this.surround = new Surround();
     this.group.add(this.surround.group);
     this.group.add(this.banners.group);
+    this.group.add(this.stages.group);
+    this.group.add(this.birds.mesh);
+    this.group.add(this.mist.group);
 
     // Lights: one hard moon key from behind the general (long shadows raking toward the camera,
     // silver rims on both fighters), a faint cold sky fill so the shadow side is deep blue, not
@@ -413,6 +434,36 @@ export class Arena {
     fill.position.set(-9, 6, 20);
     scene.add(fill);
     this.fill = fill;
+  }
+
+  readonly stages = new Stages();
+  private readonly birds = new Birds();
+  private readonly mist = new Mist();
+  private mistT = 0;
+  private stage: StageId = "keep";
+  /** The rooftop's own meshes, hidden when a fight happens on the ground. */
+  private rooftop: THREE.Object3D[] = [];
+  private castle: THREE.Object3D[] = [];
+  private castleRise = 0;
+  private castleUp = false;
+
+  setStage(id: StageId): void {
+    this.stage = id;
+    const up = id !== "keep";
+    if (up !== this.castleUp) for (const o of this.castle) o.position.y += up ? this.castleRise : -this.castleRise;
+    this.castleUp = up;
+    for (const o of this.rooftop) o.visible = id === "keep";
+    this.banners.group.visible = id === "keep" || id === "court";
+    this.surround.showClouds(id === "keep");
+    this.stages.show(id);
+    // On the ground the road runs down the middle: a lamp hung over it moves to the roadside.
+    for (const L of this.lanterns) {
+      const at = L.group.getWorldPosition(new THREE.Vector3());
+      L.home ??= L.group.position.x;
+      const x0 = at.x - (L.group.position.x - L.home);
+      L.group.position.x = L.home + (id !== "keep" && Math.abs(x0) < 3.6 ? (x0 < 0 ? -3.6 : 3.6) - x0 : 0);
+    }
+    for (const L of this.lanterns) L.halo.visible = id === "keep" && !this.lanternsOut;
   }
 
   /** Loads the Blender-built rooftop. */
@@ -530,6 +581,32 @@ export class Arena {
     }
     this.group.add(root);
 
+    // What belongs to the roof. Lantern lights stay on in every stage (changing the light count
+    // recompiles every shader); only their paper and posts go.
+    root.traverse((o) => {
+      if (!(o as THREE.Mesh).isMesh) return;
+      const lantern = /^LanternHang/.test(o.name) || /^LanternHang/.test(o.parent?.name ?? "");
+      if (lantern || /^(Roof|Compound|Pines)_/.test(o.name) || /^(Roof|Compound|Pines)_/.test(o.parent?.name ?? "")) this.rooftop.push(o);
+    });
+    root.updateMatrixWorld(true);
+    const textured = new Map<string, THREE.MeshStandardMaterial>();
+    root.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (m && !Array.isArray(m) && m.map) textured.set(m.name.split("__")[0], m);
+    });
+    // The keep stands on the ground when the fight does, instead of far below the roof.
+    const box = new THREE.Box3();
+    root.traverse((o) => {
+      if (/^Castle_/.test(o.name)) {
+        this.castle.push(o);
+        box.expandByObject(o);
+      }
+    });
+    this.castleRise = this.castle.length ? -box.min.y - 0.5 : 0;
+    await this.stages.load(`${ASSETS}sets.glb`, this.lanterns.map((L) => L.group.getWorldPosition(new THREE.Vector3())), textured);
+    this.setStage(this.stage);
+
+
     this.loaded = true;
   }
 
@@ -565,8 +642,9 @@ export class Arena {
   /** Story arena mood: paper lanterns dark, halos and point lights off (e.g. Kagemaru). */
   setLanternsOut(on: boolean): void {
     this.lanternsOut = on;
+    this.stages.setLanternsOut(on);
     for (const L of this.lanterns) {
-      L.halo.visible = !on;
+      L.halo.visible = !on && this.stage === "keep";
       if (L.light) L.light.visible = this.lanternsOn && !on;
       L.mat.emissiveIntensity = on ? 0 : LANTERN.paper;
     }
@@ -598,6 +676,42 @@ export class Arena {
   }
 
   /** Settings menu: shadow map size (0 = off) and the lantern point lights. */
+  /**
+   * The lowest setting: scenery is shaded with the cheap diffuse model (same textures and colours,
+   * no gloss or grime), and the drifting mist and birds are left out.
+   */
+  private lite = false;
+  private liteT = 0;
+  private readonly cheap = new Map<THREE.Material, THREE.MeshLambertMaterial>();
+  private readonly swapped = new Map<THREE.Mesh, THREE.Material>();
+
+  setLite(on: boolean): void {
+    this.lite = on;
+    this.mist.group.visible = !on;
+    this.birds.mesh.visible = !on;
+    if (on) return this.swapMaterials();
+    for (const [mesh, full] of this.swapped) mesh.material = full;
+    this.swapped.clear();
+  }
+
+  private swapMaterials(): void {
+    this.group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      const full = mesh.material as THREE.MeshStandardMaterial;
+      if (!mesh.isMesh || Array.isArray(full) || !full.isMeshStandardMaterial) return;
+      let low = this.cheap.get(full);
+      if (!low) {
+        low = new THREE.MeshLambertMaterial({ map: full.map, vertexColors: full.vertexColors, side: full.side, transparent: full.transparent, opacity: full.opacity, alphaTest: full.alphaTest, emissiveMap: full.emissiveMap, emissiveIntensity: full.emissiveIntensity, fog: full.fog });
+        // Shared, not copied: the time of day keeps tinting both.
+        low.color = full.color;
+        low.emissive = full.emissive;
+        this.cheap.set(full, low);
+      }
+      this.swapped.set(mesh, full);
+      mesh.material = low;
+    });
+  }
+
   configure(shadows: number, lanterns: boolean): void {
     this.sun.castShadow = shadows > 0;
     if (shadows > 0 && this.sun.shadow.mapSize.x !== shadows) {
@@ -609,12 +723,19 @@ export class Arena {
     for (const L of this.lanterns) if (L.light) L.light.visible = lanterns && !this.lanternsOut;
   }
 
-  update(dt: number, wind: number): void {
+  update(dt: number, wind: number, eye: THREE.Vector3): void {
+    // Scenery that loads late gets the cheap shading too.
+    if (this.lite && (this.liteT += dt) > 1) {
+      this.liteT = 0;
+      this.swapMaterials();
+    }
+    this.mist.update(dt, wind, (this.mistT += dt), eye);
     this.applyAtmosphere(dt);
     this.t += dt;
     this.sky.material.uniforms.uTime.value = this.t;
     this.surround.update(this.t);
     this.banners.update(this.t, wind);
+    this.birds.update(dt, THREE.MathUtils.clamp((this.hemi.intensity - 0.5) * 0.9, 0, 1));
     // Fallback for bodies that appear after start-up (main.ts tags them before the shader warm-up).
     this.rimScan -= dt;
     if (this.rimScan <= 0) {

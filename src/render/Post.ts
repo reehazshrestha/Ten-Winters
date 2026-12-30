@@ -14,6 +14,7 @@ import {
   BlendFunction,
   BloomEffect,
   ChromaticAberrationEffect,
+  DepthOfFieldEffect,
   Effect,
   EffectComposer,
   EffectPass,
@@ -209,7 +210,7 @@ export class Post {
   private readonly screenFx = new ScreenFx();
   private screenPass!: EffectPass;
   private reflections = true;
-  private motionBlur = true;
+  private motionBlur = 0.5;
   private dashK = 0;
 
   /** A short burst of extra motion blur while Ren dashes. */
@@ -253,6 +254,12 @@ export class Post {
     this.composer.addPass(this.screenPass);
     this.warpPass = new EffectPass(camera, this.shockFx, this.heatFx);
     this.composer.addPass(this.warpPass);
+    // Depth of field: whatever the eye is on stays crisp, the distance falls softly out of focus.
+    this.dof = new DepthOfFieldEffect(camera, { worldFocusDistance: 6, focusRange: 12, bokehScale: 1.6, resolutionScale: 0.5 });
+    this.dof.target = this.focus;
+    this.dofPass = new EffectPass(camera, this.dof);
+    this.dofPass.enabled = false;
+    this.composer.addPass(this.dofPass);
 
     this.bloom = new BloomEffect({
       mipmapBlur: true,
@@ -318,6 +325,22 @@ export class Post {
   private lens = true;
   private brightness = 1;
 
+  private readonly focus = new THREE.Vector3();
+  private dof!: DepthOfFieldEffect;
+  private dofPass!: EffectPass;
+  private dofOn = false;
+
+  /**
+   * Where the lens is focused this frame. A scene gets a shallow, filmic field; play keeps both
+   * fighters and the ground between them sharp and only softens what is far behind.
+   */
+  lensFocus(at: THREE.Vector3, scene: boolean): void {
+    this.dofPass.enabled = this.dofOn;
+    this.focus.copy(at);
+    this.dof.cocMaterial.focusRange = scene ? 4.5 : 16;
+    this.dof.bokehScale = scene ? 3 : 1.6;
+  }
+
   /** Colour grade of the current time of day. */
   tone(l: { tint: Rgb; gain: Rgb; saturation: number; exposure: number }): void {
     const g = this.grade;
@@ -331,8 +354,10 @@ export class Post {
   private smaa!: SMAAEffect;
   private smaaPreset: "low" | "medium" | "high" = "medium";
 
-  configure(s: { reflections: boolean; motionBlur: boolean; ao: boolean; bloom: boolean; godRays: boolean; film: boolean; smaa: "low" | "medium" | "high"; brightness: number }): void {
+  configure(s: { depthOfField: boolean; reflections: boolean; motionBlur: number; ao: boolean; bloom: boolean; godRays: boolean; film: boolean; smaa: "low" | "medium" | "high"; brightness: number }): void {
     this.ao.enabled = s.ao;
+    this.dofOn = s.depthOfField;
+    this.dofPass.enabled = s.depthOfField;
     this.reflections = s.reflections;
     this.motionBlur = s.motionBlur;
     this.lens = s.film;
@@ -392,7 +417,7 @@ export class Post {
     g.u("uDesat").value = this.desat;
     g.u("uBars").value = this.bars;
     g.u("uFade").value = this.fade;
-    const a = 0.0001 + this.aberration * 0.0012;
+    const a = 0.0001 + this.aberration * 0.0006;
     this.ca.offset.set(a, a * 0.6);
     this.caPass.enabled = this.lens && this.aberration > 0.03;
     this.vignette.darkness = 0.62 + this.desat * 0.25;
@@ -403,7 +428,7 @@ export class Post {
       this.shockFx.u("uT").value = p.z < 1 ? this.shockT : 1;
     } else this.shockFx.u("uT").value = 1;
     this.warpPass.enabled = this.shockFx.u("uT").value < 1 || this.heatFx.u("uK").value > 0;
-    if (this.camera) this.screenPass.enabled = this.screenFx.track(this.camera, this.reflections ? this.wet : 0, this.motionBlur ? 0.6 + this.dashK * 0.8 : 0);
+    if (this.camera) this.screenPass.enabled = this.screenFx.track(this.camera, this.reflections ? this.wet : 0, this.motionBlur * (1.2 + this.dashK * 1.6));
     this.dashK = Math.max(0, this.dashK - dt * 4);
     this.composer.render(dt);
   }

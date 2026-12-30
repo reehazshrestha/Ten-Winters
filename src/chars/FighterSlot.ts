@@ -9,6 +9,7 @@ import type { BodyVariant, Fighter } from "./Fighter";
 
 export class FighterSlot implements Fighter {
   active: Fighter;
+  private sword = false;
   private scene: THREE.Scene | null = null;
   private last: [string, number, number] = ["idle", 0, 0];
   private variant: BodyVariant | null = null;
@@ -43,6 +44,8 @@ export class FighterSlot implements Fighter {
     this.active.setVisible(false);
     next.setVisible(true);
     this.active = next;
+    // A body that loads late takes up the sword the way it was left.
+    next.setSheathed?.(this.sword, true);
     (next as Fighter & { ref?: Fighter | null }).ref = next === this.procedural ? null : this.procedural;
     next.setVariant?.(this.variant);
     next.play(this.last[0], 0, this.last[1] + this.last[2]);
@@ -110,6 +113,13 @@ export class FighterSlot implements Fighter {
   }
   setGlow(color: THREE.Color | null, k = 0, body = 0): void {
     this.active.setGlow?.(color, k, body);
+  }
+  setSheathed(on: boolean, instant?: boolean): void {
+    this.sword = on;
+    this.active.setSheathed?.(on, instant);
+  }
+  get sheathed(): boolean {
+    return !!this.active.sheathed;
   }
   beginRender(d: THREE.Vector3): void {
     this.active.beginRender(d);

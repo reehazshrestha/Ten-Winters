@@ -28,6 +28,11 @@ export class Surround {
     this.group.add(this.sunMesh);
   }
 
+  /** The sea of cloud below the roof; off when the fight is on the ground. */
+  showClouds(on: boolean): void {
+    this.clouds.group.visible = on;
+  }
+
   private bleed = 0;
 
   set blood(v: number) {

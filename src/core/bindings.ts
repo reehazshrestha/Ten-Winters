@@ -39,7 +39,7 @@ const DEFAULTS: Record<Bindable, string[]> = {
 };
 
 /** Kept for the game and the browser: menu, settings, mute, and Ctrl / Meta (Ctrl+W closes the tab). */
-const RESERVED = /^(Escape|KeyM|KeyO|Control(Left|Right)|Meta(Left|Right)|OS(Left|Right)|F\d+)$/;
+const RESERVED = /^(Escape|KeyM|Control(Left|Right)|Meta(Left|Right)|OS(Left|Right)|F\d+)$/;
 
 const KEY = "ten-winters.binds";
 const copy = () => structuredClone(DEFAULTS);

@@ -1,5 +1,5 @@
 /**
- * Settings screen (home menu, or the O key anywhere): tabbed, game-style rows for graphics, display,
+ * Settings screen (home menu, or Escape): tabbed, game-style rows for graphics, display,
  * audio and controls. Stored in localStorage. The game pauses while it is open.
  */
 import type { Game } from "../game/Game";
@@ -15,10 +15,11 @@ export interface Settings {
   ao: boolean;
   bloom: boolean;
   godRays: boolean;
+  depthOfField: boolean;
   film: boolean;
   lanterns: boolean;
   foliage: boolean;
-  motionBlur: boolean;
+  motionBlur: number;
   reflections: boolean;
   sharpShadows: boolean;
   snow: number;
@@ -33,13 +34,13 @@ export interface Settings {
   weather: Weather | "auto";
 }
 
-type Graphics = Pick<Settings, "resolution" | "smaa" | "shadows" | "ao" | "bloom" | "godRays" | "film" | "lanterns" | "snow" | "foliage" | "motionBlur" | "reflections" | "sharpShadows">;
+type Graphics = Pick<Settings, "resolution" | "smaa" | "shadows" | "ao" | "bloom" | "godRays" | "depthOfField" | "film" | "lanterns" | "snow" | "foliage" | "motionBlur" | "reflections" | "sharpShadows">;
 
 export const PRESETS: Record<"low" | "medium" | "high" | "ultra", Graphics> = {
-  low: { resolution: 0, smaa: "low", shadows: 1024, ao: false, bloom: true, godRays: false, film: false, lanterns: false, snow: 0.35, foliage: false, motionBlur: false, reflections: false, sharpShadows: true },
-  medium: { resolution: 0, smaa: "medium", shadows: 1024, ao: false, bloom: true, godRays: true, film: true, lanterns: true, snow: 0.7, foliage: true, motionBlur: true, reflections: true, sharpShadows: true },
-  high: { resolution: 0, smaa: "medium", shadows: 2048, ao: true, bloom: true, godRays: true, film: true, lanterns: true, snow: 1, foliage: true, motionBlur: true, reflections: true, sharpShadows: true },
-  ultra: { resolution: 1.25, smaa: "high", shadows: 4096, ao: true, bloom: true, godRays: true, film: true, lanterns: true, snow: 1, foliage: true, motionBlur: true, reflections: true, sharpShadows: true },
+  low: { resolution: 0, smaa: "low", shadows: 0, ao: false, bloom: false, godRays: false, depthOfField: false, film: false, lanterns: false, snow: 0.2, foliage: false, motionBlur: 0, reflections: false, sharpShadows: true },
+  medium: { resolution: 0, smaa: "medium", shadows: 1024, ao: false, bloom: true, godRays: true, depthOfField: true, film: true, lanterns: true, snow: 0.7, foliage: true, motionBlur: 0.5, reflections: true, sharpShadows: true },
+  high: { resolution: 0, smaa: "medium", shadows: 2048, ao: true, bloom: true, godRays: true, depthOfField: true, film: true, lanterns: true, snow: 1, foliage: true, motionBlur: 0.5, reflections: true, sharpShadows: true },
+  ultra: { resolution: 1.25, smaa: "high", shadows: 4096, ao: true, bloom: true, godRays: true, depthOfField: true, film: true, lanterns: true, snow: 1, foliage: true, motionBlur: 0.5, reflections: true, sharpShadows: true },
 };
 
 const KEY = "ten-winters.settings";
@@ -48,7 +49,7 @@ const KEY = "ten-winters.settings";
 export function detectPreset(renderer: string): "low" | "medium" | "high" {
   // Phones and tablets (a finger is the main pointer) and older or entry-level graphics start low.
   if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) return "low";
-  if (/swiftshader|llvmpipe|software|mali|adreno|powervr|intel.*u?hd graphics|radeon\(tm\) graphics|vega [3-8]\b/i.test(renderer)) return "low";
+  if (/swiftshader|llvmpipe|software|mali|adreno|powervr|intel.*(iris|u?hd graphics)|radeon\(tm\) graphics|vega [3-8]\b/i.test(renderer)) return "low";
   if (/rtx|radeon rx|apple m\d|arc a\d|geforce gtx 1[0-9]{3}/i.test(renderer)) return "high";
   return "medium";
 }
@@ -67,6 +68,8 @@ function load(renderer: string): Settings {
     // Corrupt or blocked storage: defaults.
   }
   if (out.preset === "auto") Object.assign(out, PRESETS[detectPreset(renderer)]);
+  // Named presets follow their current values, not the ones stored when they were picked.
+  else if (out.preset in PRESETS) Object.assign(out, PRESETS[out.preset as keyof typeof PRESETS]);
   return out;
 }
 
@@ -86,10 +89,11 @@ const TABS: { name: string; rows: Row[] }[] = [
       { k: "lanterns", label: "Lantern lighting", help: "Warm light cast by the lanterns.", options: ON_OFF },
       { k: "bloom", label: "Glow", help: "Halo around bright lights and sparks.", options: ON_OFF },
       { k: "godRays", label: "Moon rays", help: "Light shafts from the moon.", options: ON_OFF },
+      { k: "depthOfField", label: "Depth of field", help: "The distance falls softly out of focus, more so in scenes. Off is sharper and faster.", options: ON_OFF },
       { k: "film", label: "Film effects", help: "Grain and lens effects.", options: ON_OFF },
       { k: "sharpShadows", label: "Close shadows", help: "Puts all shadow detail around the fight.", options: ON_OFF },
       { k: "reflections", label: "Wet reflections", help: "The roof mirrors lanterns and fighters in rain.", options: ON_OFF },
-      { k: "motionBlur", label: "Motion blur", help: "Smears the picture when the camera moves fast.", options: ON_OFF },
+      { k: "motionBlur", label: "Motion blur", help: "How much the picture smears when the camera moves fast. 0% is off.", min: 0, max: 1 },
       { k: "foliage", label: "Grass and leaves", help: "Dead grass in the snow and drifting maple leaves.", options: ON_OFF },
       { k: "snow", label: "Snowfall", help: "How many snowflakes are drawn.", min: 0.1, max: 1 },
     ],
@@ -242,8 +246,10 @@ export function mountSettings(game: Game): { open(): void } {
   };
 
   let open = false;
+  let openedAt = 0;
   const toggle = (next = !open) => {
     open = next;
+    if (open) openedAt = performance.now();
     listening = null;
     panel.classList.toggle("open", open);
     if (open) {
@@ -297,7 +303,8 @@ export function mountSettings(game: Game): { open(): void } {
       (e) => {
         const code = (e as KeyboardEvent).code;
         if (!open) {
-          if (type === "keydown" && code === "KeyO" && !(e as KeyboardEvent).repeat) {
+          // Menus with a prompt up use Escape as "back".
+          if (type === "keydown" && code === "Escape" && !(e as KeyboardEvent).repeat && !game.input.promptArmed) {
             e.stopImmediatePropagation();
             toggle(true);
           }
@@ -317,7 +324,10 @@ export function mountSettings(game: Game): { open(): void } {
         if (type !== "keydown") return;
         e.preventDefault();
         const n = TABS[tab].rows.length;
-        if (code === "Escape" || code === "KeyO") toggle(false);
+        // The press that freed the pointer may also arrive here: it must not close what it opened.
+        if (code === "Escape") {
+          if (performance.now() - openedAt > 300) toggle(false);
+        }
         else if (code === "ArrowUp" || code === "KeyW") select((row + n - 1) % n);
         else if (code === "ArrowDown" || code === "KeyS") select((row + 1) % n);
         else if (code === "ArrowLeft" || code === "KeyA") step(-1);
@@ -331,6 +341,11 @@ export function mountSettings(game: Game): { open(): void } {
   setInterval(() => {
     fps.textContent = s.showFps ? `${Math.round(game.fps)} fps · ${game.renderSize}` : "";
   }, 500);
+  // While the mouse is captured the browser keeps Escape for itself and only frees the pointer:
+  // that, during play, is the call for settings.
+  game.input.onLockLost = () => {
+    if (!open && (game.state === "fight" || game.state === "explore")) toggle(true);
+  };
   apply();
   // On Auto, a machine that still can't keep up at the smallest picture drops to Low for this visit.
   game.onTooSlow = () => {

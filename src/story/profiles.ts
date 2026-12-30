@@ -1,12 +1,15 @@
 /** Story bosses: the general's move set, re-weighted. Numbers from docs/02-BOSSES.md. */
 import type { BodyVariant } from "../chars/Fighter";
 import type { TimeOfDay, Weather } from "../world/Atmosphere";
+import type { StageId } from "../world/Stages";
 import type { DifficultyValues } from "../game/difficulty";
 
 export type BossMove = "combo" | "comboDelay" | "overhead" | "thrust" | "leap" | "sweep" | "grab" | "flurry";
 
 /** The arena's time, weather and lighting for one story fight (docs/02-BOSSES.md). */
 export interface ArenaMood {
+  /** Where the fight happens. */
+  stage?: StageId;
   time: TimeOfDay;
   weather: Weather;
   /** Snow amount as a fraction of full snowfall (0 = none). */
@@ -59,7 +62,7 @@ export const JINPACHI: BossProfile = {
   picks: { combo: 0.45, overhead: 0.35, thrust: 0.12, idle: 0.08 },
   opening: ["combo", "overhead", "thrust"],
   body: { height: 1.04, noHelmet: true, noMenpo: true, noCape: true, tint: [0.85, 0.6, 0.42] },
-  arena: { time: "dusk", weather: "clear", snow: 0.25, wind: 0.6, lanternsOut: false },
+  arena: { stage: "gate", time: "dusk", weather: "clear", snow: 0.25, wind: 0.6, lanternsOut: false },
   teach: {
     overhead: "Tap {block} as it lands",
     thrust: "危 — perilous: cannot be blocked. Deflect or step into it",
@@ -76,7 +79,7 @@ export const KAGEMARU: BossProfile = {
   picks: { flurry: 0.22, comboDelay: 0.22, thrust: 0.24, sweep: 0.18, combo: 0.14 },
   opening: ["thrust", "comboDelay", "sweep", "flurry"],
   body: { height: 0.97, noHorns: true, tint: [0.18, 0.18, 0.22] },
-  arena: { time: "night", weather: "snow", snow: 0.5, wind: 1.8, lanternsOut: true, blueMoon: true },
+  arena: { stage: "grove", time: "night", weather: "snow", snow: 0.5, wind: 1.8, lanternsOut: true, blueMoon: true },
   vanish: { below: 0.5 },
 };
 
@@ -84,5 +87,5 @@ export const MASATORA: BossProfile = {
   id: "masatora",
   kanji: "鬼影 正虎", latin: "Onikage Masatora", lives: 2, vitality: 1, posture: 1, tempo: 1, gap: 1,
   body: undefined,
-  arena: { time: "night", weather: "blizzard" },
+  arena: { stage: "court", time: "night", weather: "blizzard" },
 };

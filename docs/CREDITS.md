@@ -17,3 +17,10 @@ Older synthesized/legacy files still present in `public/assets/sfx/` but no long
 - `footstep_snow_*.ogg`: Kenney "Impact Sounds", CC0 1.0 (same mirror as above).
 
 `public/audio/CREDITS.md` repeats the SFX credits next to the voice credits, since both ship under `public/`.
+
+## Replacement recordings (all CC0 1.0, found through openverse.org, from freesound.org)
+Trimmed, mono, level-matched to the files they replace. Freesound ids:
+- `whoosh_0..3`, `whooshHeavy_0`: 60004, 60024, 507466, 475132, 471097.
+- `clang_0..3`: 334169, 326797, 326867, 326789.
+- `hitFlesh_0..3`: 547042, 547036, 411122, 547041.
+- `gate_open` (new): 683434.

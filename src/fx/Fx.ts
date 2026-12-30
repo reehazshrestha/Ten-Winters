@@ -169,7 +169,7 @@ export class Fx {
   /** 1, ignition: the curse runs up the blade from the hilt in a violet flare. */
   curseIgnite(hilt: THREE.Vector3, tip: THREE.Vector3): void {
     const R = this.R;
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 28; i++) {
       _p.lerpVectors(hilt, tip, R());
       const a = R() * Math.PI * 2;
       const sp = 0.6 + R() * 2.2;
@@ -195,7 +195,7 @@ export class Fx {
     this.curseTipOk = true;
     // Tongues along the whole blade: violet bodies, a few pale cores (#D9B8FF), each one licking
     // up off the steel and thinning. Spread off the blade line so they never stack into a bar.
-    const n = Math.floor(dt * (230 + sp * 30) * k + R());
+    const n = Math.floor(dt * (100 + sp * 14) * k + R());
     for (let i = 0; i < n; i++) {
       const u = R();
       _p.lerpVectors(hilt, tip, 0.08 + u * 0.92);
@@ -210,14 +210,14 @@ export class Fx {
     }
     // Trail: on a swing, long slow wisps left hanging in the arc.
     if (sp > 3) {
-      const m = Math.floor(dt * sp * 22 * k + R());
+      const m = Math.floor(dt * sp * 10 * k + R());
       for (let i = 0; i < m; i++) {
         _p.lerpVectors(hilt, tip, 0.35 + R() * 0.65);
         this.wisps.spawn(_p.x, _p.y, _p.z, (R() - 0.5) * 0.3, 0.3 + R() * 0.5, (R() - 0.5) * 0.3, 0.35 + R() * 0.3, 0.035 + R() * 0.03, 0.03, 0.32, 0.06, 0.8);
       }
     }
     // Dark edges: violet-black smoke (#1A0B2A) curling off the flames.
-    const h = Math.floor(dt * 70 * k + R());
+    const h = Math.floor(dt * 22 * k + R());
     for (let i = 0; i < h; i++) {
       _p.lerpVectors(hilt, tip, 0.15 + R() * 0.85);
       this.haze.spawn(_p.x + (R() - 0.5) * 0.06, _p.y + 0.04, _p.z + (R() - 0.5) * 0.06, (R() - 0.5) * 0.25, 0.5 + R() * 0.5, (R() - 0.5) * 0.25, 0.45 + R() * 0.35, 0.05 + R() * 0.05, 0.05, 0.1, 0.045, 0.165);
@@ -226,7 +226,7 @@ export class Fx {
     this.herLight.color.setHex(0x8a4cff);
     this.herLight.distance = 4;
     this.herLight.position.lerpVectors(hilt, tip, 0.55);
-    this.herLight.intensity = 5 * k * (0.85 + 0.15 * Math.sin(performance.now() * 0.031) * Math.sin(performance.now() * 0.017 + 1));
+    this.herLight.intensity = 3.2 * k * (0.85 + 0.15 * Math.sin(performance.now() * 0.031) * Math.sin(performance.now() * 0.017 + 1));
   }
 
   /** 2: a fistful of firecrackers flung ahead: a flash, then a string of cracks, sparks and smoke. */
@@ -427,7 +427,7 @@ export class Fx {
     const R = this.R;
     const surge = 0.8 + 0.2 * Math.sin(t * 2.3) * Math.sin(t * 5.1 + 2);
     // Aura: dark blood-red flame licking up the whole body, feet to horns (#B3121E → black).
-    const fl = Math.floor(dt * 210 * k * surge + R());
+    const fl = Math.floor(dt * 70 * k * surge + R());
     for (let i = 0; i < fl; i++) {
       const v = R();
       _p.set(hips.x, 0.05, hips.z).lerp(head, Math.min(1.08, v * 1.15));
@@ -437,7 +437,7 @@ export class Fx {
       this.wisps.spawn(_p.x + Math.cos(a) * r, _p.y, _p.z + Math.sin(a) * r, Math.cos(a) * 0.15, 0.9 + R() * 1.2, Math.sin(a) * 0.15, 0.25 + R() * 0.3, hot ? 0.025 + R() * 0.015 : 0.05 + R() * 0.06, 0.06, hot ? 4 : 2.0, hot ? 0.55 : 0.1, hot ? 0.18 : 0.04);
     }
     // Embers pouring off the armour: many, small, some hot, rising and drifting on the wind.
-    const n = Math.floor(dt * 170 * k + R());
+    const n = Math.floor(dt * 55 * k + R());
     for (let i = 0; i < n; i++) {
       _p.lerpVectors(hips, head, R() * 1.05);
       const a = R() * Math.PI * 2;
@@ -446,7 +446,7 @@ export class Fx {
       this.wisps.spawn(_p.x + Math.cos(a) * r, _p.y, _p.z + Math.sin(a) * r, (R() - 0.5) * 0.6, 1.0 + R() * 1.8, (R() - 0.5) * 0.6, 0.7 + R() * 0.9, 0.007 + R() * 0.008, 0.05, hot ? 6 : 2.2, hot ? 1.2 : 0.15, hot ? 0.35 : 0.04);
     }
     // Black smoke rolling up off him (the dark half of the aura).
-    const h = Math.floor(dt * 45 * k + R());
+    const h = Math.floor(dt * 12 * k + R());
     for (let i = 0; i < h; i++) {
       _p.lerpVectors(hips, head, R());
       this.haze.spawn(_p.x + (R() - 0.5) * 0.55, _p.y, _p.z + (R() - 0.5) * 0.55, (R() - 0.5) * 0.3, 0.7 + R() * 0.6, (R() - 0.5) * 0.3, 0.8 + R() * 0.6, 0.16 + R() * 0.16, 0.05, 0.045, 0.006, 0.006);
@@ -464,7 +464,7 @@ export class Fx {
     this.hisLight.distance = 6;
     this.hisLight.decay = 1.3;
     this.hisLight.position.set(chest.x, 0.45, chest.z);
-    this.hisLight.intensity = 18 * k * surge;
+    this.hisLight.intensity = 9 * k * surge;
   }
 
   /** Regular block: dull, sparse sparks. */

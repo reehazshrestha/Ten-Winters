@@ -15,7 +15,17 @@ Ren Kurose was twelve and outside the gate. His mother did not survive the night
 | Lord Hoshino | Voice only | Dead lord, heard in the letter. | |
 
 ## Theme
-A promise kept after its reason is gone. Each boss is one answer to guilt: drown it, hide it, double down.
+A promise kept after its reason is gone. Each boss is one answer to guilt: drown it, hide it, double down. Ren is offered the same choice at the end.
+
+## Writing approach
+Taken from how sword and souls-like games tell a story, without borrowing their words or characters:
+- **Short lines with something unsaid.** No one explains the plot to someone who already knows it.
+- **One object carries the past.** The mother's red cord passes from Jinpachi's wrist to Ren; the letter passes from Kagemaru's coat to Masatora's hands.
+- **Reveal in layers.** Who barred the gate, who swore the oath, who hid the release.
+- **Every enemy has a case.** Kagemaru was outside too and chose to survive; Masatora kept his word.
+- **The ending asks the player.** Ending the general makes Ren the next keeper of a shut gate.
+
+The dialogue itself, with the acting direction for each line, is in `dialogue.json`.
 
 ## Flow (30 to 40 minutes)
 | Step | Content |
@@ -28,7 +38,7 @@ A promise kept after its reason is gone. Each boss is one answer to guilt: drown
 | 6 | C05, Boss 3: Masatora, two phases, C06 between |
 | 7 | C07 choice, ending C08A or C08B |
 
-One rooftop arena serves all three fights, changed by weather and light (see bosses). Progress saves in `localStorage` after each boss.
+Each fight has its own place, built from `tools/blender/sets.py`: the shut gate (Jinpachi; it opens when he falls), the bamboo way with its torii (Kagemaru), and the foot of the keep (Masatora). The three stand on one road with a gate between each, walked on foot with the sword sheathed. Both endings stay where the last duel was fought. Progress saves in `localStorage` after each boss.
 
 ## Rules for new writing
 Short spoken sentences. No modern slang. Original names and lines only: no Sekiro characters, places or phrases.

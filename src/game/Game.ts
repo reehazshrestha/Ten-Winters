@@ -24,6 +24,9 @@
  * blade through the touch point, sparks spawn exactly there, and a stopped swing rebounds
  * instead of following through the defender's body.
  */
+import { Afterimage } from "../fx/Afterimage";
+import { SPACING, type StageId } from "../world/Stages";
+import LINES from "../story/dialogue.json";
 import { withKeys } from "../core/bindings";
 import type { Settings } from "../ui/settings";
 import { JINPACHI, KAGEMARU, MASATORA, type BossProfile } from "../story/profiles";
@@ -44,7 +47,7 @@ import { Petals, Snow } from "../fx/Snow";
 import { Foliage } from "../world/Foliage";
 import { Post } from "../render/Post";
 import { Hud, BOSS_NAME } from "../ui/Hud";
-import { Arena } from "../world/Arena";
+import { ARENA_HALF, Arena } from "../world/Arena";
 import { RIM, SUN_DIR, installFog } from "../world/materials";
 import { ABILITY, ABILITY_IDS } from "./Abilities";
 import { ATTACKS, BOSS_MAX, Boss, OPEN, type HitDef } from "./Boss";
@@ -57,6 +60,10 @@ const GLOW_CURSE = new THREE.Color(0.62, 0.3, 1.0);
 const GLOW_HEAL = new THREE.Color(0.32, 0.85, 0.6);
 const GLOW_REVIVE = new THREE.Color(1.0, 0.42, 0.26);
 const GLOW_RAGE = new THREE.Color(1.0, 0.14, 0.05);
+
+/** Metres from one place to the next on the road. */
+const PASSAGE = SPACING;
+const SPEAKER = new Map(LINES.map((l) => [l.id, l.speaker]));
 
 export const HITSTOP_DEFLECT = 0.07;
 export const HITSTOP_BLOCK = 0.04;
@@ -74,7 +81,7 @@ export function deflectPosture(h: HitDef, chain: number): number {
   return DIFFICULTY.deflectPosture * (1 + 0.12 * Math.min(chain, 4)) * (h.heavy ? 1.15 : 1);
 }
 
-type GState = "title" | "collapse" | "fight" | "deathblow" | "finisher" | "victory" | "dying" | "defeat";
+type GState = "title" | "collapse" | "fight" | "deathblow" | "finisher" | "victory" | "dying" | "defeat" | "explore";
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -177,6 +184,7 @@ export class Game {
   private surgeDur = 0;
   private surgeBurst = false;
   private reviveReal = 0;
+  private afterimage!: Afterimage;
   timeScale = 1;
   locked = true;
   private readonly wind = new THREE.Vector3();
@@ -265,6 +273,7 @@ export class Game {
 
     this.scene.add(this.snow.points, this.petals.points, this.foliage.group, this.blizzard.group);
     this.fx = new Fx(this.scene);
+    this.afterimage = new Afterimage(this.scene);
     // Cutscene key light: added once (a light appearing later would recompile every material).
     this.scene.add(this.keyLight);
     this.fx.onPop = (big) => this.audio.crackerPop(big);
@@ -372,7 +381,7 @@ export class Game {
     if (this.resT < 2) return;
     const fps = this.resFrames / this.resT;
     // Weak laptops may go a step smaller than others before anything else is given up.
-    const floor = !this.lowEnd ? 0.65 : (window.devicePixelRatio || 1) >= 2 ? 0.75 : 0.6; // dense phone screens blur sooner
+    const floor = !this.lowEnd ? 0.82 : (window.devicePixelRatio || 1) >= 2 ? 0.7 : 0.5; // dense phone screens blur sooner
     if (fps < 38 && this.ratio <= floor + 0.01 && !this.lowEnd && ++this.slowWindows >= 3) this.onTooSlow?.();
     else if (fps >= 38) this.slowWindows = 0;
     this.resT = 0;
@@ -401,6 +410,13 @@ export class Game {
     this.arena.configure(s.shadows, s.lanterns);
     this.snowK = s.snow;
     this.lowEnd = !s.ao && !s.lanterns && !s.reflections;
+    this.arena.setLite(this.lowEnd);
+    if (this.lowEnd && !this.lockedRatio) {
+      // Start small; autoResolution moves it from here.
+      this.ratio = Math.min(native, 0.75);
+      this.ratioCeil = Math.min(native, 1);
+      this.renderer.setPixelRatio(this.ratio);
+    }
     this.foliage.group.visible = s.foliage;
     this.sharpShadows = s.sharpShadows;
     this.arena.atmosphere.time = s.timeOfDay;
@@ -435,11 +451,11 @@ export class Game {
   private go(s: GState): void {
     this.endCutsceneLook();
     // Pointer lock and the hidden cursor belong to the fight; every menu / overlay frees the mouse.
-    const fighting = s === "fight" || s === "deathblow" || s === "finisher";
+    const fighting = s === "fight" || s === "deathblow" || s === "finisher" || s === "explore";
     this.input.lockable = fighting;
     document.body.classList.toggle("fighting", fighting);
     if (!fighting) this.input.releaseLock();
-    else if (this.state !== "fight" && this.state !== "deathblow" && this.state !== "finisher") this.input.requestLock();
+    else if (this.state !== "fight" && this.state !== "deathblow" && this.state !== "finisher" && this.state !== "explore") this.input.requestLock();
     this.state = s;
     this.endT = 0;
     this.promptShown = false;
@@ -447,10 +463,14 @@ export class Game {
   }
 
   private resetActors(): void {
+    this.playerBody.setSheathed(false, true);
+    this.afterimage.clear();
+    this.endExplore();
     this.applyBodies();
     const prof = this.profile;
     this.bossBody.setVariant(prof?.body ?? null);
     this.arena.atmosphere.setMood(prof?.arena ?? null);
+    this.arena.setStage(prof?.arena?.stage ?? "keep");
     this.arena.setLanternsOut(!!prof?.arena?.lanternsOut);
     this.player.reset();
     this.boss.reset();
@@ -530,6 +550,7 @@ export class Game {
     this.profile = null;
     this.boss.configure(null);
     this.resetActors();
+    this.playerBody.setSheathed(true, true);
     this.stats.victory = false;
     this.boss.passive = true;
     this.cam.setMode("title");
@@ -616,6 +637,7 @@ export class Game {
   /** Per step inside a shot: glide and leap the actors, and fire the shot's beats. */
   moveCutscene(shot: ShotSpec, t: number, dur: number): void {
     const u = clamp(t / dur, 0, 1);
+    if (shot.gate === "opening") this.arena.stages.openGate(u * 1.4);
     const move = (a: ShotSpec["player"], pos: THREE.Vector3, f: typeof this.player | typeof this.boss) => {
       if (a?.then && u >= a.then.t && !this.turned.has(f)) {
         this.turned.add(f);
@@ -666,6 +688,8 @@ export class Game {
     const who = /^C0(0-|1|2)/.test(shot.id) ? JINPACHI : /^C0[34]/.test(shot.id) ? KAGEMARU : MASATORA;
     this.bossBody.setVariant(who.body ?? null);
     this.arena.atmosphere.setMood(this.profile?.arena ?? null);
+    this.arena.setStage(shot.stage ?? "keep");
+    if (shot.gate === "open") this.arena.stages.openGate(1);
     p.showTrail = !!shot.player?.trail;
     b.showTrail = !!shot.boss?.trail;
     this.playerBody.setVisible(!shot.hidePlayer);
@@ -699,6 +723,16 @@ export class Game {
     this.input.flush();
     this.input.resetMash();
     if (shot.camera) this.cam.setShot(shot.camera, camDur);
+    const sword = shot.sword ?? "out";
+    if (sword === "draw") {
+      this.playerBody.setSheathed(true, true);
+      this.playerBody.setSheathed(false);
+      this.audio.draw();
+    } else if (sword === "sheathe") {
+      this.playerBody.setSheathed(false, true);
+      this.playerBody.setSheathed(true);
+      this.audio.sheathe();
+    } else this.playerBody.setSheathed(sword === "in", true);
     // Close-ups (long lens on Ren) put his blade away.
     const close = !shot.hidePlayer && (shot.camera?.fovFrom ?? 60) <= 33;
     (this.playerBody.active as { showBlade?: (on: boolean) => void }).showBlade?.(!close);
@@ -762,6 +796,139 @@ export class Game {
     this.bark("start");
   }
 
+  private walk: { from: StageId | "start"; next: BossProfile; t: number; arrived: () => void } | null = null;
+
+  /**
+   * Between duels the player is on foot. `start` walks up to the first place from outside it; after
+   * a gatekeeper falls the gate swings open (or the way under the arches lies open) while the next
+   * place is already laid out ahead. `arrived` fires once the one waiting there is close.
+   */
+  startExplore(next: BossProfile, arrived: () => void, opening?: BossProfile | null): void {
+    // `opening`: entering the story from the menu; who stood where the road starts (null: the first road).
+    const fromStart = opening !== undefined;
+    const from = opening === null ? "start" : ((opening ?? this.profile)?.arena?.stage ?? "keep");
+    const to = next.arena?.stage ?? "keep";
+    const p = this.player;
+    if (fromStart) {
+      this.profile = opening ?? next;
+      this.hud.setBossName(next.kanji, next.latin);
+      this.hud.setStory(true);
+      this.audio.start();
+      this.resetActors();
+      p.pos.set(0, 0, opening ? 3 : 30);
+      this.prevP.copy(p.pos);
+      this.hud.showTitle(false);
+    }
+    this.walk = { from, next, t: 0, arrived };
+    this.playerBody.setSheathed(true, fromStart && !opening);
+    p.calm = true;
+    p.enter("move");
+    p.yaw = Math.PI;
+    p.setClip("idle", 0.3);
+    p.ch.resetCloth();
+    this.releaseHolds();
+    this.hud.hideEnd();
+    this.hud.showFight(true);
+    document.body.classList.add("exploring");
+    this.arena.blood = 0;
+    this.desatTarget = 0;
+    this.barsTarget = 0;
+    this.post.fade = 0;
+    this.go("explore");
+    this.locked = false;
+    this.cam.setMode("free");
+    this.cam.roam = true;
+    this.cam.yaw = Math.PI;
+    this.cam.pos.set(p.pos.x, 2.6, p.pos.z + 5);
+    this.arena.atmosphere.setMood(next.arena ?? null);
+    this.arena.setStage(from === "start" ? to : from);
+    this.keyLight.intensity = 0;
+    // Whoever waits next is already standing in his place, down the road (or, on the first road,
+    // in the square ahead).
+    this.boss.reset();
+    this.boss.pos.set(0, 0, from === "start" ? -4.5 : -PASSAGE - 4.5);
+    this.boss.yaw = 0;
+    this.boss.setClip("idle", 0.2);
+    this.bossBody.setVariant(next.body ?? null);
+    this.bossBody.setVisible(true);
+    this.prevB.copy(this.boss.pos);
+    this.boss.ch.resetCloth();
+    p.bounds = (at) => this.roadBounds(from, at);
+    this.hud.tip(withKeys("The road goes on. Walk ahead."), 4);
+  }
+
+  private endExplore(): void {
+    this.player.calm = false;
+    if (!this.walk) return;
+    this.walk = null;
+    this.player.bounds = null;
+    this.cam.roam = false;
+    this.cam.override = null;
+    this.bossBody.setVisible(true);
+    document.body.classList.remove("exploring");
+  }
+
+  /** The square of the current place, its gateway, and the road beyond. */
+  private roadBounds(from: StageId | "start", at: THREE.Vector3): void {
+    const half = ARENA_HALF;
+    if (from === "start") {
+      // Up the first road and through the gap in the near wall.
+      at.z = clamp(at.z, -10, 32);
+      at.x = at.z > 13 ? clamp(at.x, -2.8, 2.8) : clamp(at.x, -half, half);
+      return;
+    }
+    at.z = clamp(at.z, -PASSAGE - 8, half);
+    if (at.z >= -12.55) at.x = clamp(at.x, -half, half);
+    else if (at.z > -15.2) {
+      // Only through the doorway: beside it is wall.
+      if (Math.abs(at.x) < 2.7) at.x = clamp(at.x, -1.8, 1.8);
+      else at.z = -12.55;
+    } else at.x = clamp(at.x, -2.8, 2.8);
+  }
+
+  private explore(g: number): void {
+    const w = this.walk!;
+    const p = this.player;
+    const b = this.boss;
+    const from = w.from;
+    const t0 = w.t;
+    w.t += g;
+    // The gate swings open in front of the camera before the player moves on.
+    const reveal = from !== "start" && w.t < 3.4;
+    if (from !== "start" && w.t < 4) {
+      if (t0 < 0.6 && w.t >= 0.6) this.audio.gate();
+      this.arena.stages.openGate((w.t - 0.5) / 2.8);
+      this.cam.override = reveal ? { pos: new THREE.Vector3(2.4, 2.3, -4.5), look: new THREE.Vector3(0, 2.1, -14) } : null;
+    }
+    // His cape is simulated in world space: settle it where he now stands.
+    if (w.t < 0.3) b.ch.resetCloth();
+    b.sense.healing = false;
+    p.update(g, reveal ? null : this.input, this.cam.moveYaw, b.pos, false);
+    // The next man waits where he stands: no thinking, no walking out to the gate.
+    // Far enough along: the new place becomes the centre. Everything moves together, so nothing
+    // on screen changes.
+    if (from !== "start" && p.bounds && p.pos.z < -PASSAGE + 9) {
+      for (const v of [p.pos, this.prevP, b.pos, this.prevB]) v.z += PASSAGE;
+      this.camera.position.z += PASSAGE;
+      this.cam.shiftZ(PASSAGE);
+      p.ch.resetCloth();
+      b.ch.resetCloth();
+      this.arena.setStage(w.next.arena?.stage ?? "keep");
+      p.bounds = null;
+      this.cam.roam = false;
+    }
+    if (this.profile !== w.next && (from === "start" || !p.bounds)) {
+      this.profile = w.next;
+      this.hud.setBossName(w.next.kanji, w.next.latin);
+    }
+    // Arrived: the one waiting there is close enough to see your face.
+    if ((from === "start" || !p.bounds) && Math.hypot(b.pos.x - p.pos.x, b.pos.z - p.pos.z) < 9) {
+      const done = w.arrived;
+      this.endExplore();
+      done();
+    }
+  }
+
   /** A short spoken line from the current story boss (no-op outside story mode). */
   private bark(what: "start" | "win"): void {
     const id = this.profile?.id;
@@ -794,7 +961,13 @@ export class Game {
     this.applyProfile();
     this.boss.configure(this.profile);
     this.hud.fightDifficulty(this.difficulty);
+    const away = this.playerBody.sheathed;
     this.resetActors();
+    // Still in the scabbard (from the menu): he draws as the duel opens.
+    if (away) {
+      this.playerBody.setSheathed(true, true);
+      this.playerBody.setSheathed(false);
+    }
     this.go("fight");
     this.hud.showTitle(false);
     this.hud.hideEnd();
@@ -874,6 +1047,7 @@ export class Game {
     const b = this.boss;
     b.cameraPos.copy(this.camera.position);
     const prompt = this.input.takePrompt();
+    this.moveMouths(dt);
     if (this.cutsceneOn) {
       // Cutscene on screen: only its own clock advances, whatever fight state is underneath.
       this.onCutsceneTick?.(dt);
@@ -891,6 +1065,9 @@ export class Game {
       case "collapse":
         this.collapse(g);
         break;
+      case "explore":
+        this.explore(g);
+        break;
       case "deathblow":
         this.deathblow(g);
         break;
@@ -904,6 +1081,11 @@ export class Game {
       case "defeat":
       case "victory":
         this.endT += dt;
+        // The duel is won: the sword goes home.
+        if (this.state === "victory" && this.endT > 1.2 && !this.playerBody.sheathed) {
+          this.playerBody.setSheathed(true);
+          this.audio.sheathe();
+        }
         p.update(g, null, this.cam.moveYaw, b.pos, false);
         b.sense.down = this.state === "defeat";
         b.update(g, p.pos, true);
@@ -931,6 +1113,23 @@ export class Game {
   }
 
   /** Ability 1: hold the fight and give the power-up its own shot (scripted bots skip it). */
+  private surgeRaised = false;
+  private mouth = { ren: 0, boss: 0 };
+
+  /** Whoever is speaking moves their mouth with the loudness of the recording. */
+  private moveMouths(dt: number): void {
+    const line = this.audio.speech();
+    const who = line ? SPEAKER.get(line.id) : undefined;
+    for (const [key, body, talking] of [
+      ["ren", this.playerBody, who === "REN"],
+      ["boss", this.bossBody, who === "JINPACHI" || who === "KAGEMARU" || who === "MASATORA"],
+    ] as const) {
+      const to = talking ? line!.level : 0;
+      this.mouth[key] += (to - this.mouth[key]) * Math.min(1, dt * (to > this.mouth[key] ? 30 : 16));
+      (body as unknown as { active?: { setMouth?(v: number): void } }).active?.setMouth?.(this.mouth[key]);
+    }
+  }
+
   private beginSurge(): void {
     if (!this.cinematics || this.state !== "fight" || this.bot.play || this.bot.deflect) return;
     this.surgeT = 0;
@@ -939,7 +1138,9 @@ export class Game {
     this.barsTarget = 1;
     this.cam.setMode("surge");
     this.hud.showFight(false);
-    this.player.setClip("reviveBurst", 0.1);
+    // Square up in guard, then raise the blade (tickSurge).
+    this.player.setClip("guard", 0.15);
+    this.surgeRaised = false;
     this.audio.revive();
     this.audio.sayLine("b_ren_surge", () => {});
   }
@@ -947,6 +1148,11 @@ export class Game {
   private tickSurge(dt: number): void {
     const p = this.player;
     this.surgeT += dt;
+    // Timed so the blade reaches the sky as the power bursts.
+    if (!this.surgeRaised && this.surgeT >= this.surgeDur * 0.5 - 0.55) {
+      this.surgeRaised = true;
+      p.setClip("reviveBurst", 0.15);
+    }
     if (!this.surgeBurst && this.surgeT >= this.surgeDur * 0.5) {
       this.surgeBurst = true;
       p.abil.curseT = ABILITY.curse.duration;
@@ -1218,8 +1424,8 @@ export class Game {
       p.perfectDodge();
       if (this.slowT >= this.slowDur) {
         this.slowT = 0;
-        this.slowDur = perilous ? 0.36 : 0.3;
-        this.slowScale = 0.3;
+        this.slowDur = perilous ? 1.0 : 0.8;
+        this.slowScale = 0.18;
       }
       this.contact.copy(p.ch.rig.chestW);
       this.post.hitFlash(0.14, 0xcfe6ff);
@@ -1228,6 +1434,7 @@ export class Game {
       this.cam.punch(1.05);
       this.cam.shake(0.22);
       this.fx.perfectDodge(this.contact);
+      this.afterimage.burst(p.ch.rig.root);
       this.audio.perfectDodge();
       return;
     }
@@ -1992,6 +2199,18 @@ export class Game {
   }
 
   /** Steady glows: purple fire on Ren's blade, the heal's jade motes, his phase-2 rage. */
+  /** Focus on whichever fighter is nearer the middle of the picture (Ren, during play). */
+  private focusLens(): void {
+    const scene = this.post.bars > 0.1;
+    let at = this.player.ch.rig.chestW;
+    if (scene) {
+      this.camera.getWorldDirection(_a);
+      const off = (v: THREE.Vector3) => _b.copy(v).sub(this.camera.position).angleTo(_a);
+      if (off(this.boss.ch.rig.chestW) < off(at)) at = this.boss.ch.rig.chestW;
+    }
+    this.post.lensFocus(at, scene);
+  }
+
   private auras(g: number): void {
     const p = this.player;
     const b = this.boss;
@@ -2006,7 +2225,7 @@ export class Game {
     this.reviveK += (vWant - this.reviveK) * Math.min(1, g * (vWant > this.reviveK ? 7 : 3));
     if (this.curseK > 0.01) {
       this.fx.curseBlade(p.ch.rig.hiltW, p.ch.rig.tipW, g, this.curseK);
-      this.playerBody.setGlow(GLOW_CURSE, 0.42 * this.curseK, 0.14 * this.curseK);
+      this.playerBody.setGlow(GLOW_CURSE, 0.3 * this.curseK, 0.07 * this.curseK);
     }
     if (this.healK > 0.01) {
       this.fx.healMotes(p.ch.rig.hipsW, p.ch.rig.headW, g, this.healK);
@@ -2028,7 +2247,7 @@ export class Game {
     if (this.rageK > 0.01) {
       const r = b.ch.rig;
       this.fx.rage(r.hipsW, r.chestW, r.headW, b.yaw, g, this.rageK, this.gameTime);
-      this.bossBody.setGlow(GLOW_RAGE, 0.85 * this.rageK, 0.06 * this.rageK);
+      this.bossBody.setGlow(GLOW_RAGE, 0.45 * this.rageK, 0.03 * this.rageK);
     } else {
       this.bossBody.setGlow(null);
       this.fx.hisLight.intensity = 0;
@@ -2289,8 +2508,9 @@ export class Game {
     this.fx.dot.update(dt, dotAt);
     // Trails run on game time so hitstop freezes them with the blades.
     this.playerBody.frame(dt * this.timeScale);
+    this.afterimage.update(dt);
     this.bossBody.frame(dt * this.timeScale * b.tempo);
-    this.arena.update(dt, this.windK);
+    this.arena.update(dt, this.windK, this.camera.position);
     const sky = this.arena.atmosphere.update(0);
     this.post.tone(sky.look);
     this.snow.precipitate(sky.fall, sky.streak);
@@ -2323,7 +2543,7 @@ export class Game {
     const pf = p.health / PLAYER_MAX.health;
     const ab = p.abil;
     this.hud.abilities(ABILITY_IDS.map((id) => ({ id, charge: ab.charge(id), burn: id === "curse" && ab.cursed })));
-    this.post.heat(_a.copy(b.ch.rig.chestW).add(this.interp.b), 2.6, this.rageK * 1.4, dt);
+    this.post.heat(_a.copy(b.ch.rig.chestW).add(this.interp.b), 2.6, this.rageK * 0.35, dt);
     this.hud.update(
       dt,
       { health: b.health, posture: b.posture, broken: b.state === "stagger", markers: b.markers, limited: vitalityRegen(b.health / BOSS_MAX.health) < 0.5 },
@@ -2333,6 +2553,7 @@ export class Game {
     if (render) {
       this.playerBody.beginRender(this.interp.p);
       this.bossBody.beginRender(this.interp.b);
+      this.focusLens();
       this.post.render(dt);
       this.playerBody.endRender();
       this.bossBody.endRender();
