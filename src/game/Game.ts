@@ -24,6 +24,7 @@
  * blade through the touch point, sparks spawn exactly there, and a stopped swing rebounds
  * instead of following through the defender's body.
  */
+import { configureAssetQuality, registerAssetTextures } from "../render/assetQuality";
 import { Afterimage } from "../fx/Afterimage";
 import { SPACING, type StageId } from "../world/Stages";
 import LINES from "../story/dialogue.json";
@@ -367,6 +368,8 @@ export class Game {
   private lockedRatio = Number(new URLSearchParams(location.search).get("res")) || 0;
   private ratio = this.lockedRatio || Math.min(window.devicePixelRatio, 1);
   private ratioCeil = Math.min(window.devicePixelRatio, 1.25);
+  private cinematicRatio = 1;
+  private cinematicResolution = false;
   private resT = 0;
   private resFrames = 0;
 
@@ -375,7 +378,14 @@ export class Game {
   onTooSlow: (() => void) | null = null;
 
   private autoResolution(dt: number): void {
-    if (this.lockedRatio) return;
+    const cinematic = this.cutsceneOn || this.state === "deathblow" || this.state === "finisher" || this.surgeT > 0;
+    if (!this.lockedRatio && cinematic !== this.cinematicResolution) {
+      this.cinematicResolution = cinematic;
+      this.renderer.setPixelRatio(cinematic ? this.cinematicRatio : this.ratio);
+      this.resT = this.resFrames = 0;
+      this.resize();
+    }
+    if (this.lockedRatio || cinematic) return;
     this.resT += dt;
     this.resFrames++;
     if (this.resT < 2) return;
@@ -404,8 +414,12 @@ export class Game {
     const forced = Number(new URLSearchParams(location.search).get("res")) || 0;
     this.lockedRatio = forced || s.resolution * Math.min(native, 1.5);
     this.ratio = this.lockedRatio || Math.min(native, 1);
+    this.cinematicRatio = Math.min(native, s.textureDetail >= 4096 ? 1.25 : s.textureDetail >= 2048 ? 1 : 0.75);
+    this.cinematicResolution = false;
     this.ratioCeil = Math.min(native, 1.25);
     this.renderer.setPixelRatio(this.ratio);
+    configureAssetQuality(s.textureDetail, this.renderer);
+    registerAssetTextures(this.scene);
     this.post.configure(s);
     this.arena.configure(s.shadows, s.lanterns);
     this.snowK = s.snow;
@@ -468,7 +482,7 @@ export class Game {
     this.endExplore();
     this.applyBodies();
     const prof = this.profile;
-    this.bossBody.setVariant(prof?.body ?? null);
+    this.dressBoss(prof);
     this.arena.atmosphere.setMood(prof?.arena ?? null);
     this.arena.setStage(prof?.arena?.stage ?? "keep");
     this.arena.setLanternsOut(!!prof?.arena?.lanternsOut);
@@ -616,6 +630,8 @@ export class Game {
       this.input.releaseLock();
     }
     this.cutsceneOn = true;
+    this.playerBody.setCinematic(true);
+    this.bossBody.setCinematic(true);
     this.onCutsceneTick = null;
     this.stats.victory = false;
     this.player.events.length = 0;
@@ -625,8 +641,10 @@ export class Game {
   /** Leave cutscene staging: actors visible again; the caller decides the next camera/state. */
   endCutscene(): void {
     this.cutsceneOn = false;
+    this.playerBody.setCinematic(false);
+    this.bossBody.setCinematic(false);
     this.onCutsceneTick = null;
-    this.bossBody.setVariant(this.profile?.body ?? null);
+    this.dressBoss(this.profile);
     this.player.showTrail = this.boss.showTrail = false;
     this.player.pos.y = this.boss.pos.y = 0;
     this.arena.atmosphere.setMood(this.profile?.arena ?? null);
@@ -686,7 +704,7 @@ export class Game {
     this.turned.clear();
     // A scene plays before its fight is set up, so dress the boss for the scene, not for the last fight.
     const who = /^C0(0-|1|2)/.test(shot.id) ? JINPACHI : /^C0[34]/.test(shot.id) ? KAGEMARU : MASATORA;
-    this.bossBody.setVariant(who.body ?? null);
+    this.dressBoss(who);
     this.arena.atmosphere.setMood(this.profile?.arena ?? null);
     this.arena.setStage(shot.stage ?? "keep");
     if (shot.gate === "open") this.arena.stages.openGate(1);
@@ -849,7 +867,7 @@ export class Game {
     this.boss.pos.set(0, 0, from === "start" ? -4.5 : -PASSAGE - 4.5);
     this.boss.yaw = 0;
     this.boss.setClip("idle", 0.2);
-    this.bossBody.setVariant(next.body ?? null);
+    this.dressBoss(next);
     this.bossBody.setVisible(true);
     this.prevB.copy(this.boss.pos);
     this.boss.ch.resetCloth();
@@ -1110,10 +1128,10 @@ export class Game {
     if (this.state === "fight" && !this.cutsceneOn && !surging) this.contacts();
     this.fx.updateGame(g);
     this.drainEvents();
+    this.bodyDetails(g);
   }
 
   /** Ability 1: hold the fight and give the power-up its own shot (scripted bots skip it). */
-  private surgeRaised = false;
   private mouth = { ren: 0, boss: 0 };
 
   /** Whoever is speaking moves their mouth with the loudness of the recording. */
@@ -1126,7 +1144,7 @@ export class Game {
     ] as const) {
       const to = talking ? line!.level : 0;
       this.mouth[key] += (to - this.mouth[key]) * Math.min(1, dt * (to > this.mouth[key] ? 30 : 16));
-      (body as unknown as { active?: { setMouth?(v: number): void } }).active?.setMouth?.(this.mouth[key]);
+      body.setMouth(this.mouth[key]);
     }
   }
 
@@ -1138,9 +1156,11 @@ export class Game {
     this.barsTarget = 1;
     this.cam.setMode("surge");
     this.hud.showFight(false);
-    // Square up in guard, then raise the blade (tickSurge).
-    this.player.setClip("guard", 0.15);
-    this.surgeRaised = false;
+    // One planted, continuous presentation on the control rig. Reusing resurrection here
+    // folded the arms overhead and restarted unrelated poses halfway through the shot.
+    this.player.vel.set(0, 0, 0);
+    this.player.running = false;
+    this.player.setClip(this.surgeDur < 2 ? "curseSurgeFast" : "curseSurge", 0.12);
     this.audio.revive();
     this.audio.sayLine("b_ren_surge", () => {});
   }
@@ -1148,11 +1168,6 @@ export class Game {
   private tickSurge(dt: number): void {
     const p = this.player;
     this.surgeT += dt;
-    // Timed so the blade reaches the sky as the power bursts.
-    if (!this.surgeRaised && this.surgeT >= this.surgeDur * 0.5 - 0.55) {
-      this.surgeRaised = true;
-      p.setClip("reviveBurst", 0.15);
-    }
     if (!this.surgeBurst && this.surgeT >= this.surgeDur * 0.5) {
       this.surgeBurst = true;
       p.abil.curseT = ABILITY.curse.duration;
@@ -1170,7 +1185,10 @@ export class Game {
     this.barsTarget = 0;
     this.input.flush();
     this.cam.setMode(this.locked ? "lock" : "free");
-    p.setClip("curse", 0.12);
+    // The cinematic already ignited the blade. Return directly to control rather than
+    // replaying the short cast and igniting it a second time.
+    p.enter("move");
+    p.setClip("idle", 0.15);
     this.hud.showFight(true);
   }
 
@@ -1682,6 +1700,7 @@ export class Game {
     p.postureIdle = 0;
     const at = this.contact.clone();
     this.fx.wound(at, _a.subVectors(p.pos, this.boss.pos).setY(0.3).normalize());
+    this.fx.impact(at, this.bladeTravel(this.boss.ch.rig), 1.2, new THREE.Color(9, 1.4, 0.9));
     this.audio.hurt();
     this.cam.shake(0.5);
     this.post.hitFlash(0.25, 0x6a0c08);
@@ -1689,6 +1708,12 @@ export class Game {
     this.hitstop = 0.06;
     if (p.health <= 0) this.killPlayer();
     else p.takeHit(this.boss.pos);
+  }
+
+  /** Which way a blade is moving, for the mark its cut leaves. */
+  private bladeTravel(r: { tipW: THREE.Vector3; prevTipW: THREE.Vector3 }): THREE.Vector3 {
+    const d = new THREE.Vector3().subVectors(r.tipW, r.prevTipW);
+    return d.lengthSq() > 1e-5 ? d.normalize() : d.set(1, -0.5, 0).normalize();
   }
 
   private resolvePlayerHit(): void {
@@ -1713,6 +1738,7 @@ export class Game {
       this.stats.playerHits++;
       this.fx.armour(at, out, 30);
       this.fx.cutSpray(at, through, 0.6, cursed);
+      this.fx.impact(at, this.bladeTravel(p.ch.rig), 0.5);
       this.audio.hitFlesh(true);
       if (cursed) this.audio.curseBite();
       this.hitstop = 0.045;
@@ -1726,6 +1752,7 @@ export class Game {
       this.stats.playerHits++;
       this.fx.armour(at, out, 50);
       this.fx.cutSpray(at, through, sw.heavy ? 1.3 : 1, cursed);
+      this.fx.impact(at, this.bladeTravel(p.ch.rig), sw.heavy ? 1.4 : 1);
       this.audio.hitFlesh(true);
       if (cursed) this.audio.curseBite();
       this.hitstop = sw.heavy ? 0.075 : 0.06;
@@ -2208,7 +2235,11 @@ export class Game {
       const off = (v: THREE.Vector3) => _b.copy(v).sub(this.camera.position).angleTo(_a);
       if (off(this.boss.ch.rig.chestW) < off(at)) at = this.boss.ch.rig.chestW;
     }
-    this.post.lensFocus(at, scene);
+    if (scene) {
+      const rig = at === this.player.ch.rig.chestW ? this.player.ch.rig : this.boss.ch.rig;
+      _c1.copy(at).lerp(rig.headW, 0.55);
+      this.post.lensFocus(_c1, true);
+    } else this.post.lensFocus(at, false);
   }
 
   private auras(g: number): void {
@@ -2254,11 +2285,35 @@ export class Game {
     }
   }
 
+  private stowPrev = 0;
+  private breathT = 0;
+
+  /** Small life on the bodies: a glint as the blade leaves the scabbard, breath in the cold. */
+  private bodyDetails(dt: number): void {
+    const stow = this.playerBody.stow;
+    // Only a real draw passes through the middle in small steps; an instant switch jumps.
+    if (this.stowPrev >= 0.5 && stow < 0.5 && this.stowPrev - stow < 0.3) {
+      this.fx.glint(this.player.ch.rig.hiltW);
+      this.audio.glint();
+    }
+    this.stowPrev = stow;
+    this.breathT += dt;
+    if (this.breathT >= 1.7) {
+      this.breathT = 0;
+      this.breathTurn = !this.breathTurn;
+      const who = this.breathTurn ? this.player : this.boss;
+      if (who.ch.rig.headW.y > 1) this.fx.breath(who.ch.rig.headW, who.yaw);
+    }
+  }
+  private breathTurn = false;
+
   private drainEvents(): void {
     const au = this.audio;
     for (const e of this.player.events) {
-      if (e === "step") au.footstep(2.5);
-      else if (e === "stepRun") au.footstep(6);
+      if (e === "step" || e === "stepRun") {
+        au.footstep(e === "step" ? 2.5 : 6);
+        this.fx.footstep(this.player.pos, this.player.vel, e === "stepRun");
+      }
       else if (e === "dodge") {
         au.dodge(this.player.dodgeSide);
         this.fx.kickPuff(this.player.pos);
@@ -2523,8 +2578,11 @@ export class Game {
     this.foliage.update(this.realTime, this.camera.position, this.windK * sky.wind);
     this.post.wet = sky.streak;
     const rp = this.player.pos;
-    // Cutscenes and wide views need the whole roof's shadows.
-    this.arena.focusShadows(this.sharpShadows && this.state === "fight" && !this.cutsceneOn, (rp.x + this.boss.pos.x) / 2, (rp.z + this.boss.pos.z) / 2);
+    // Keep the same close armour shadow detail during dialogue and executions.
+    const cinematicShadows = this.cutsceneOn || this.state === "deathblow" || this.state === "finisher";
+    this.arena.focusShadows(this.sharpShadows && (this.state === "fight" || cinematicShadows),
+      cinematicShadows ? this.cam.look.x : (rp.x + this.boss.pos.x) / 2,
+      cinematicShadows ? this.cam.look.z : (rp.z + this.boss.pos.z) / 2);
     this.blizzard.update(this.realTime, this.camera.position, this.wind, this.windK);
     // The finisher's bleed turns the moon to blood.
     this.arena.blood = this.state === "finisher" || this.state === "victory" ? Math.min(1, this.post.desat * 1.6) : 0;
@@ -2570,11 +2628,25 @@ export class Game {
   // ------------------------------------------------------------------ bodies
 
   private readonly nextBody: Partial<Record<"player" | "boss", Fighter>> = {};
+  private readonly bossBodies: Partial<Record<BossProfile["id"], Fighter>> = {};
+
+  /** Each boss has his own body; the duel outside the story is the last of them. */
+  private dressBoss(profile: BossProfile | null): void {
+    const own = this.bossBodies[profile?.id ?? "masatora"];
+    if (own) this.bossBody.swap(own);
+    // A body of its own needs none of the general's costume changes, only the height.
+    this.bossBody.setVariant(own ? (profile?.body?.height ? { height: profile.body.height } : null) : (profile?.body ?? null));
+  }
 
   /** Put a fighter on another body (a loaded SkinnedCharacter); applied between fights. */
-  useBody(who: "player" | "boss", body: Fighter): void {
-    this.nextBody[who] = body;
-    if (this.state === "title") this.applyBodies();
+  useBody(who: "player" | "boss_jinpachi" | "boss_kagemaru" | "boss_masatora", body: Fighter): void {
+    registerAssetTextures(body.rig.root);
+    if (who === "player") this.nextBody.player = body;
+    else this.bossBodies[who.slice(5) as BossProfile["id"]] = body;
+    if (this.state === "title") {
+      this.applyBodies();
+      this.dressBoss(this.profile);
+    }
   }
 
   private applyBodies(): void {

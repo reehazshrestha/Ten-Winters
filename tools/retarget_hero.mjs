@@ -1,6 +1,7 @@
 // Puts the game's existing Mixamo clips (from the old hero rig, assets_src/kunoichi-player.glb) onto a different
 // humanoid skeleton, simplifies the mesh and packs it. No Blender needed.
-// Usage: node tools/retarget_hero.mjs assets_src/samurai-grab3d-rigged.glb public/assets/chars/player.glb
+// Usage: node tools/retarget_hero.mjs <rigged.glb> <out.glb>          the hero
+//        node tools/retarget_hero.mjs <rigged.glb> <out.glb> --boss   a boss: all the general's clips
 import { existsSync, readFileSync } from "node:fs";
 import { Document, NodeIO } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
@@ -8,9 +9,15 @@ import { compressTexture, dedup, meshopt, prune, resample, simplify, weld } from
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from "meshoptimizer";
 import sharp from "sharp";
 import { Matrix4, Quaternion, Vector3 } from "three";
+import { commanderMotion } from "./commander-motion.mjs";
+import { addForearmTwists } from "./rig_controls.mjs";
+import { restoreSourceTextures } from "./source_textures.mjs";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 
 const [targetPath, outPath] = process.argv.slice(2);
+const BOSS = process.argv.includes("--boss");
+const texturesAt = process.argv.indexOf("--textures-from");
+const textureSource = texturesAt >= 0 ? process.argv[texturesAt + 1] : null;
 /**
  * Stance, footwork, guard and the three cuts come from the general's clips, so the hero carries the
  * sword and moves his whole body the same way; the rest (dodge, heal, jump ...) from the original set.
@@ -21,14 +28,18 @@ const ENEMY = { idle: "idle", walk: "walk", walk_back: "walk_back", strafe_left:
  * Hero clip name -> file. A clip with a file here replaces the borrowed one of the same name.
  */
 const MOCAP = Object.fromEntries(
-  Object.entries({ idle: "gs_idle", counter: "gs_crouch_slash", calm_idle: "calm_idle", calm_walk: "calm_walk", calm_run: "calm_run", attack1: "slash_low", attack2: "slash_power", attack3: "slash_down", death: "death", dodge: "dodge_back", dodge_forward: "dodge_forward", dodge_left: "dodge_left", dodge_right: "dodge_right" })
+  Object.entries({ idle: "gs_idle", counter: "gs_crouch_slash", calm_idle: "idle_unarmed", calm_walk: "calm_walk", calm_run: "sprint", attack1: "slash_low", attack2: "slash_power", attack3: "slash_down", death: "death", dodge: "dodge_back", dodge_forward: "dodge_forward", dodge_left: "dodge_left", dodge_right: "dodge_right" })
     .map(([clip, file]) => [clip, `assets_src/mixamo/${file}.fbx`])
     .filter(([, path]) => existsSync(path)),
 );
-const SOURCES = [
+const BOSS_SOURCES = [
+  { path: "assets_src/general-clips.glb", clips: (name) => (name === "idle" ? name : undefined) },
+  { path: "assets_src/general-clips.glb", clips: (name) => (name === "idle" ? undefined : name) },
+];
+const SOURCES = BOSS ? BOSS_SOURCES : [
   // The stance first: other clips are carried relative to it.
   ...(MOCAP.idle ? [{ path: MOCAP.idle, clips: () => "idle", inPlace: false }] : []),
-  { path: "public/assets/chars/boss.glb", clips: (name) => (MOCAP[ENEMY[name]] ? undefined : ENEMY[name]) },
+  { path: "assets_src/general-clips.glb", clips: (name) => (MOCAP[ENEMY[name]] ? undefined : ENEMY[name]) },
   { path: "assets_src/kunoichi-player.glb", clips: (name) => (Object.values(ENEMY).includes(name) || MOCAP[name] ? undefined : name) },
   ...Object.entries(MOCAP).filter(([clip]) => clip !== "idle").map(([clip, path]) => ({ path, clips: () => clip, inPlace: clip !== "death" })),
 ];
@@ -97,7 +108,9 @@ function worldPose(doc, local = new Map()) {
   return out;
 }
 const joints = (doc, name) => new Map(doc.getRoot().listSkins()[0].listJoints().map((j) => [name(j.getName()), j]));
-for (const j of dst.getRoot().listSkins()[0].listJoints()) j.setName(`mixamorig:${RENAME[j.getName()] ?? j.getName()}`);
+/** The older Grab3D body is slight and has its own spine names. */
+const GRAB3D = dst.getRoot().listSkins()[0].listJoints().some((j) => j.getName() === "Spine02");
+for (const j of dst.getRoot().listSkins()[0].listJoints()) j.setName(`mixamorig:${(GRAB3D ? RENAME[j.getName()] : undefined) ?? j.getName()}`);
 const tj = joints(dst, clean);
 for (const a of dst.getRoot().listAnimations()) a.dispose();
 
@@ -235,6 +248,12 @@ for (const side of ["Left", "Right"]) {
   };
   const hand = frame(sj, sRest).multiply(frame(tj, tRest).invert());
   align.set(tj.get(`${side}Hand`), hand);
+  // The arm rolls with its hand. Matching only its direction left the roll to chance, and all of the
+  // difference wrung the wrist (the hand and sword stay put either way).
+  for (const [bone, child] of [["Arm", "ForeArm"], ["ForeArm", "Hand"]]) {
+    const from = dir(tj, tRest, side + bone, side + child).applyQuaternion(hand);
+    align.set(tj.get(side + bone), new Quaternion().setFromUnitVectors(from, dir(sj, sRest, side + bone, side + child)).multiply(hand));
+  }
   for (const f of ["Thumb", "Index", "Middle", "Ring", "Pinky"])
     for (const i of [1, 2]) {
       const bone = `${side}Hand${f}${i}`, child = `${side}Hand${f}${i + 1}`;
@@ -288,10 +307,10 @@ for (const clip of src.getRoot().listAnimations()) {
     const at = now.get(hipS).p.clone().sub(sRest.get(hipS).p).multiplyScalar(ratio).add(tRest.get(hipT).p);
     if (parent) at.applyMatrix4(tRest.get(parent).m.clone().invert());
     at.toArray(hipPos, f * 3);
-    gripIK(now, world, rot, f, at);
+    if (!name.startsWith("calm_")) gripIK(now, world, rot, f, at);
     const local = new Map(order.map((n) => [n, { r: new Quaternion().fromArray(rot.get(n), f * 4) }]));
     local.get(hipT).t = at;
-    relaxWrists(local, swivel, true);
+    if (!name.startsWith("calm_")) relaxWrists(local, swivel, true);
     if (source.inPlace) posture(local, name);
     for (const n of order) local.get(n).r.toArray(rot.get(n), f * 4);
   }
@@ -448,7 +467,11 @@ const key = (hand, blade, more = {}) => ({ hand: v(...hand), blade: v(...blade),
 const guard = key([-0.1, 1.08, 0.36], [0.3, 0.8, 0.45], { twist: -0.12, hips: v(0, -0.05, 0), step: 0.1, wide: 0.05 });
 const breathe = { ...guard, hand: v(-0.1, 1.095, 0.36), hips: v(0, -0.04, 0) };
 const jolt = { ...guard, hand: v(-0.12, 1.12, 0.24), blade: v(0.34, 0.9, 0.2), lean: -0.02, hips: v(0, -0.09, -0.08) };
+if (!BOSS) {
 authored("block", [[0, guard], [0.8, breathe], [1.6, guard]]);
+const charge = key([-0.12, 1.13, 0.4], [0.12, 0.95, 0.28], { hips: v(0, -0.025, 0), wide: 0 });
+authored("curse", [[0, IDLE], [0.15, charge], [0.25, charge], [0.42, IDLE]]);
+authored("curse_surge", [[0, IDLE], [0.65, charge], [1.1, charge], [1.5, charge], [2.2, IDLE]]);
 // Power-up: gather with the blade upright before the face, then drive it to the sky.
 const gather = key([-0.08, 1.02, 0.3], [0.04, 1, 0.12], { lean: 0.12, hips: v(0, -0.12, 0), step: 0.08, wide: 0.1 });
 const sky = key([-0.14, 1.72, 0.22], [0.06, 1, -0.05], { lean: -0.12, hips: v(0, -0.02, 0), step: 0.08, wide: 0.1 });
@@ -462,13 +485,291 @@ const out = key([-0.26, 1.06, 0.2], [0.05, -0.12, 1], { twist: -0.3, lean: 0.05,
 const flick = key([-0.5, 0.92, 0.34], [-0.75, -0.45, 0.5], { twist: -0.45, hips: v(0, -0.06, 0) });
 for (const [name, T] of [["finisher", [0.45, 0.81, 1.6, 1.85, 2.15, 2.7]], ["deathblow", [0.2, 0.36, 0.87, 1.02, 1.2, 1.45]]])
   authored(name, [[0, IDLE], [T[0], ready], [T[1], thrust], [T[2], deep], [T[3], out], [T[4], flick], [T[5], IDLE]]);
+carriage();
+}
 
-// 295k triangles is far too heavy for an integrated GPU; 110k keeps the face and armour plates crisp
-// in close-ups.
+/**
+ * Standing and walking with the sword put away, built on the body's own bind pose: chest up, weight
+ * over both feet, arms hanging clear of the armour. The planted foot moves back at exactly
+ * WALK_SPEED, so it does not skate (src/chars/scabbard.ts CALM_SPEED).
+ */
+function carriage() {
+  const bind = posed(new Map(order.map((n) => [n, {}])));
+  const at = (n) => bind.get(bone(n)).p.clone();
+  const reach = (a, b, c) => at(a).distanceTo(at(b)) + at(b).distanceTo(at(c));
+  const legLength = reach("LeftUpLeg", "LeftLeg", "LeftFoot");
+  const armLength = reach("LeftArm", "LeftForeArm", "LeftHand");
+  const ankle = (at("LeftFoot").y + at("RightFoot").y) / 2;
+  const hipHeight = at("LeftUpLeg").y - ankle;
+  const half = Math.abs(at("LeftUpLeg").x - at("RightUpLeg").x) / 2;
+  const turnY = (a) => new Quaternion().setFromAxisAngle(v(0, 1, 0), a);
+  const turnX = (a) => new Quaternion().setFromAxisAngle(v(1, 0, 0), a);
+  /** How far the hips drop from the bind pose so a leg `back` behind still reaches. */
+  const drop = (back) => Math.max(0, hipHeight - Math.sqrt(Math.max(0, (legLength * 0.985) ** 2 - back * back)));
+  function pose({ hips, pelvis, chest, lean, feet, hands, neck = 0.8 }) {
+    const local = new Map(order.map((n) => [n, { r: trs(n).r, ...(n === hipT ? { t: trs(n).t } : {}) }]));
+    const parent = bind.get(hipT.getParentNode())?.m ?? new Matrix4();
+    local.get(hipT).t = trs(hipT).t.applyMatrix4(parent).add(hips).applyMatrix4(parent.clone().invert());
+    turnWorld(local, hipT, turnY(pelvis));
+    turnWorld(local, bone("Spine"), turnY(chest - pelvis).multiply(turnX(lean)));
+    turnWorld(local, bone("Neck"), turnY(-chest).multiply(turnX(-lean * neck)));
+    for (const [i, side] of [[0, "Left"], [1, "Right"]]) {
+      const sign = i ? -1 : 1;
+      const f = feet[i];
+      twoBone(local, [`${side}UpLeg`, `${side}Leg`, `${side}Foot`], v(sign * f.x, ankle + f.y, f.z), v(sign * 0.12, 0, 1));
+      setWorld(local, bone(`${side}Foot`), turnY(sign * f.out).multiply(turnX(f.pitch)).multiply(bind.get(bone(`${side}Foot`)).q));
+      const shoulder = posed(local).get(bone(`${side}Arm`)).p;
+      const h = hands[i];
+      const goal = shoulder.clone().add(v(sign * h.out, -h.down * armLength, h.forward));
+      twoBone(local, [`${side}Arm`, `${side}ForeArm`, `${side}Hand`], goal, h.pole ?? v(sign * 0.5, 0, -1));
+      // The hand stays as modelled on its forearm (a relaxed fist), unless it must aim a blade.
+      if (!h.blade) continue;
+      const now = posed(local);
+      const p = (n) => now.get(bone(`${side}${n}`)).p;
+      const along = p("HandIndex1").clone().sub(p("HandPinky1"));
+      const edge = p("HandMiddle1").clone().sub(p("Hand"));
+      const forearm = p("Hand").clone().sub(p("ForeArm")).normalize();
+      turnWorld(local, bone(`${side}Hand`), basis(h.blade, forearm).multiply(basis(along, edge).invert()));
+    }
+    return local;
+  }
+  function clip(name, duration, at) {
+    dst.getRoot().listAnimations().find((a) => a.getName() === name)?.dispose();
+    const frames = Math.round(duration * 30) + 1;
+    const times = new Float32Array(frames);
+    const rot = new Map(order.map((n) => [n, new Float32Array(frames * 4)]));
+    const hipPos = new Float32Array(frames * 3);
+    for (let f = 0; f < frames; f++) {
+      const u = f / (frames - 1);
+      times[f] = u * duration;
+      const local = pose(at(u % 1));
+      for (const n of order) local.get(n).r.toArray(rot.get(n), f * 4);
+      local.get(hipT).t.toArray(hipPos, f * 3);
+    }
+    const anim = dst.createAnimation(name);
+    const input = accessor("SCALAR", times);
+    for (const [node, path, type, array] of [...order.map((n) => [n, "rotation", "VEC4", rot.get(n)]), [hipT, "translation", "VEC3", hipPos]]) {
+      const sampler = dst.createAnimationSampler().setInput(input).setOutput(accessor(type, array));
+      anim.addSampler(sampler).addChannel(dst.createAnimationChannel().setTargetNode(node).setTargetPath(path).setSampler(sampler));
+    }
+  }
+  const TAU = Math.PI * 2;
+  // Standing: feet a little wider than the hips and turned out, a slow breath, hands by the thighs.
+  clip("calm_idle", 4, (u) => {
+    const breath = Math.sin(u * TAU);
+    return {
+      hips: v(0.006 * Math.sin(u * TAU + 1), -drop(0.1) * 0.5 + 0.003 * breath, 0),
+      pelvis: 0, chest: 0, lean: -0.015 - 0.012 * breath,
+      feet: [{ x: half + 0.09, y: 0, z: 0.03, out: 0.2, pitch: 0 }, { x: half + 0.09, y: 0, z: -0.03, out: 0.2, pitch: 0 }],
+      hands: [0, 1].map(() => ({ out: 0.13, down: 0.95, forward: 0.03 + 0.006 * breath })),
+    };
+  });
+  // The walk follows the owner's reference videos (a mannequin seen from front and side).
+  const PERIOD = 1.15, STANCE = 0.6, SPEED = 1.2;
+  const span = (SPEED * PERIOD * STANCE) / 2;
+  const smooth = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+  const foot = (p) => {
+    const x = half + 0.02;
+    if (p < STANCE) {
+      const k = p / STANCE;
+      const lift = smooth(0.65, 1, k);
+      return { x, out: 0.1, z: span - 2 * span * k, y: 0.07 * lift, pitch: -0.25 * (1 - smooth(0, 0.2, k)) + 0.55 * lift };
+    }
+    const k = (p - STANCE) / (1 - STANCE);
+    // Leaves and lands at the ground's speed.
+    const m = -2 * span * ((1 - STANCE) / STANCE);
+    const k2 = k * k, k3 = k2 * k;
+    const z = (2 * k3 - 3 * k2 + 1) * -span + (k3 - 2 * k2 + k) * m + (-2 * k3 + 3 * k2) * span + (k3 - k2) * m;
+    return { x, out: 0.1, z, y: 0.07 * (1 - smooth(0, 0.7, k)) + 0.08 * Math.sin(Math.PI * k), pitch: 0.55 * (1 - smooth(0, 0.5, k)) - 0.25 * smooth(0.5, 1, k) };
+  };
+  // Upright and easy: arms hang a little clear of the body and swing gently.
+  clip("calm_walk", PERIOD, (u) => {
+    const swing = Math.cos(u * TAU);
+    return {
+      hips: v(0.018 * Math.sin((u + 0.05) * TAU), -drop(span) * 0.55 + 0.018 * Math.cos((u - 0.3) * 2 * TAU), 0),
+      pelvis: -0.07 * swing,
+      chest: 0.06 * swing,
+      lean: 0.03,
+      feet: [foot(u), foot((u + 0.5) % 1)],
+      hands: [-swing, swing].map((k) => ({ out: 0.15, down: 0.93 - 0.03 * Math.max(0, k), forward: 0.02 + 0.15 * k })),
+    };
+  });
+
+  /* The running clips keep their captured legs. The trunk is steadied: the capture folds over and
+     wrings at the chest, which buries the arms in the armour. */
+  const UP = v(0, 1, 0);
+  function rework(name, { twist, lean, arms }) {
+    const anim = dst.getRoot().listAnimations().find((a) => a.getName() === name);
+    if (!anim) return;
+    const tracks = anim.listChannels().map((c) => ({ node: c.getTargetNode(), path: c.getTargetPath(), a: c.getSampler().getOutput().getArray() }));
+    const count = anim.listSamplers()[0].getInput().getCount();
+    const read = (f) => {
+      const local = new Map(order.map((n) => [n, { r: trs(n).r, ...(n === hipT ? { t: trs(n).t } : {}) }]));
+      for (const { node, path, a } of tracks) {
+        if (path === "rotation") local.get(node).r = new Quaternion().fromArray(a, f * 4);
+        else local.get(node).t = new Vector3().fromArray(a, f * 3);
+      }
+      return local;
+    };
+    const where = (now, n) => now.get(bone(n)).p;
+    const stride = Array.from({ length: count }, (_, f) => { const now = posed(read(f)); return where(now, "LeftFoot").z - where(now, "RightFoot").z; });
+    const widest = Math.max(...stride.map(Math.abs));
+    console.log(name, "seconds", anim.listSamplers()[0].getInput().getMax([])[0].toFixed(3), "stride", widest.toFixed(2));
+    for (let f = 0; f < count; f++) {
+      const local = read(f);
+      const yawOf = (now, side) => { const d = where(now, `Left${side}`).clone().sub(where(now, `Right${side}`)); return Math.atan2(-d.z, d.x); };
+      let now = posed(local);
+      // Chest turns against the hips only a little.
+      const wrung = yawOf(now, "Arm") - yawOf(now, "UpLeg");
+      turnWorld(local, bone("Spine"), turnY(-Math.atan2(Math.sin(wrung), Math.cos(wrung)) * (1 - twist)));
+      // Trunk at a steady forward lean, not tipped to either side.
+      now = posed(local);
+      const trunk = where(now, "Neck").clone().sub(where(now, "Hips")).normalize();
+      const wanted = v(trunk.x * 0.3, Math.cos(lean), Math.sin(lean)).normalize();
+      turnWorld(local, bone("Spine"), new Quaternion().setFromUnitVectors(trunk, wanted));
+      // Eyes on the road.
+      now = posed(local);
+      const head = where(now, "Head").clone().sub(where(now, "Neck")).normalize();
+      turnWorld(local, bone("Neck"), new Quaternion().setFromUnitVectors(head, v(0, Math.cos(0.18), Math.sin(0.18))));
+      if (arms) {
+        // Each arm drives against its own leg; fists stay as modelled on the forearm.
+        const s = stride[f] / widest;
+        for (const [side, sign, back] of [["Left", 1, (1 + s) / 2], ["Right", -1, (1 - s) / 2]]) {
+          const shoulder = posed(local).get(bone(`${side}Arm`)).p;
+          const goal = shoulder.clone().add(v(sign * (0.13 + 0.04 * back), -(0.62 - 0.12 * back) * armLength, 0.3 - 0.6 * back));
+          local.get(bone(`${side}Hand`)).r = trs(bone(`${side}Hand`)).r;
+          twoBone(local, [`${side}Arm`, `${side}ForeArm`, `${side}Hand`], goal, v(sign * 0.7, 0.1, -1));
+        }
+      }
+      for (const { node, path, a } of tracks) {
+        if (path === "rotation") local.get(node).r.toArray(a, f * 4);
+        else local.get(node).t.toArray(a, f * 3);
+      }
+    }
+    for (const c of anim.listChannels()) {
+      const t = tracks.find((t) => t.node === c.getTargetNode() && t.path === c.getTargetPath());
+      c.getSampler().getOutput().setArray(t.a);
+    }
+  }
+  // Keep the captured unarmed run as a coherent full-body clip.
+  // Re-solving its hands independently destroys its shoulder/elbow timing.
+  // Sword drawn: the captured two-handed carry stays.
+  rework("run", { twist: 0.5, lean: 0.3, arms: false });
+}
+
+/**
+ * The source model is slight (thin legs and arms, narrow chest): thicken it about its own bones.
+ * Joints stay put, so clips, reach, grip and hit boxes are untouched. [sideways, front-to-back]
+ */
+const BUILD = {
+  Spine: [1.12, 1.1], Spine1: [1.18, 1.14], Spine2: [1.2, 1.16], Neck: [1.22, 1.22],
+  LeftShoulder: [1.1, 1.18], RightShoulder: [1.1, 1.18],
+  LeftArm: [1.3, 1.3], RightArm: [1.3, 1.3], LeftForeArm: [1.22, 1.22], RightForeArm: [1.22, 1.22],
+  LeftHand: [1.1, 1.1], RightHand: [1.1, 1.1],
+  LeftUpLeg: [1.2, 1.2], RightUpLeg: [1.2, 1.2], LeftLeg: [1.2, 1.2], RightLeg: [1.2, 1.2],
+};
+function thicken() {
+  const skinNode = dst.getRoot().listNodes().find((n) => n.getSkin() && n.getMesh());
+  const skin = skinNode.getSkin();
+  const ibm = skin.getInverseBindMatrices();
+  const list = skin.listJoints();
+  const names = list.map((j) => clean(j.getName()));
+  const bind = list.map((_, i) => new Vector3().setFromMatrixPosition(new Matrix4().fromArray(ibm.getElement(i, [])).invert()));
+  const at = (n) => bind[names.indexOf(n)];
+  const side = at("LeftArm").clone().sub(at("RightArm")).normalize();
+  const segs = names.map((n, i) => {
+    const f = BUILD[n], child = AIM[n];
+    return f && child && names.includes(child) ? { a: bind[i], ab: at(child).clone().sub(bind[i]), f } : null;
+  });
+  const done = new Set();
+  for (const mesh of dst.getRoot().listMeshes())
+    for (const prim of mesh.listPrimitives()) {
+      const pos = prim.getAttribute("POSITION");
+      if (done.has(pos)) continue;
+      done.add(pos);
+      const ji = prim.getAttribute("JOINTS_0"), jw = prim.getAttribute("WEIGHTS_0");
+      const p = new Vector3(), move = new Vector3(), r = new Vector3();
+      for (let v = 0; v < pos.getCount(); v++) {
+        p.fromArray(pos.getElement(v, []));
+        const joints = ji.getElement(v, []), weights = jw.getElement(v, []);
+        const total = weights.reduce((s, w) => s + w, 0) || 1;
+        move.set(0, 0, 0);
+        joints.forEach((j, k) => {
+          const g = segs[j];
+          if (!g || !weights[k]) return;
+          const u = Math.min(1, Math.max(0, r.copy(p).sub(g.a).dot(g.ab) / g.ab.lengthSq()));
+          r.copy(p).sub(g.a).addScaledVector(g.ab, -u);
+          const lateral = r.dot(side);
+          r.multiplyScalar(g.f[1] - 1).addScaledVector(side, lateral * (g.f[0] - g.f[1]));
+          move.addScaledVector(r, weights[k] / total);
+        });
+        pos.setElement(v, p.add(move).toArray());
+      }
+    }
+}
+if (GRAB3D) thicken();
+
+// The borrowed sword run is not a closed cycle (its arm endpoints differed by ~21 degrees).
+// Close the final 120 ms before twist factoring so neither hand jumps on every stride.
+if (!BOSS) {
+  const run = dst.getRoot().listAnimations().find(a => a.getName() === "run");
+  for (const channel of run?.listChannels() ?? []) {
+    const sampler = channel.getSampler(), times = sampler.getInput(), output = sampler.getOutput();
+    const values = output.getArray().slice(), duration = times.getScalar(times.getCount() - 1);
+    const size = output.getElementSize(), first = output.getElement(0, []), last = output.getElement(output.getCount() - 1, []);
+    for (let i = 0; i < output.getCount(); i++) {
+      const x = Math.max(0, Math.min(1, (times.getScalar(i) - duration + 0.12) / 0.12));
+      const weight = x * x * (3 - 2 * x);
+      if (channel.getTargetPath() === "rotation") {
+        const correction = new Quaternion(...first).multiply(new Quaternion(...last).invert());
+        const delta = new Quaternion().slerp(correction, weight);
+        new Quaternion().fromArray(values, i * 4).premultiply(delta).normalize().toArray(values, i * 4);
+      } else if (channel.getTargetPath() === "translation") {
+        for (let k = 0; k < size; k++) values[i * size + k] += (first[k] - last[k]) * weight;
+      }
+    }
+    output.setArray(values);
+  }
+}
+
+
+// Preserve supplied hero topology and retain a higher-detail, wrapped boss surface.
+// The unrigged multi-million-triangle scans use a 300k gameplay mesh.
 const tris = () => dst.getRoot().listMeshes().flatMap((m) => m.listPrimitives()).reduce((s, p) => s + p.getIndices().getCount() / 3, 0);
 const before = tris();
-await dst.transform(dedup(), prune(), weld(), simplify({ simplifier: MeshoptSimplifier, ratio: 110000 / before, error: 0.002 }), resample({ tolerance: 1e-4 }));
-for (const t of dst.getRoot().listTextures()) await compressTexture(t, { encoder: sharp, targetFormat: "webp", resize: [2048, 2048], quality: 92 });
+await dst.transform(dedup(), prune(), weld(), simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, 300000 / before), error: 0.002 }), resample({ tolerance: 1e-4 }));
+if (process.argv.includes("--compact-textures")) for (const t of dst.getRoot().listTextures()) await compressTexture(t, { encoder: sharp, targetFormat: "webp", resize: [4096, 4096], quality: 90 });
 await dst.transform(prune(), meshopt({ encoder: MeshoptEncoder, level: "medium" }));
+
+/* A hand can only roll so far on its forearm. Whatever a clip asks beyond that turns the forearm
+   instead, about its own length, so the hand and the sword stay exactly where they were. */
+function unroll(keep) {
+  for (const anim of dst.getRoot().listAnimations()) {
+    const out = (name) => anim.listChannels().find((c) => c.getTargetNode() === tj.get(name) && c.getTargetPath() === "rotation")?.getSampler().getOutput();
+    for (const side of ["Left", "Right"]) {
+      const fore = out(`${side}ForeArm`), hand = out(`${side}Hand`);
+      if (!fore || !hand) continue;
+      const node = tj.get(`${side}Hand`);
+      const rest = trs(node).r, axis = trs(node).t.normalize();
+      const f = fore.getArray(), h = hand.getArray();
+      for (let i = 0; i < hand.getCount(); i++) {
+        const q = new Quaternion().fromArray(h, i * 4);
+        const d = q.clone().multiply(rest.clone().invert());
+        const sign = d.w < 0 ? -1 : 1;
+        const roll = 2 * Math.atan2(sign * (d.x * axis.x + d.y * axis.y + d.z * axis.z), sign * d.w);
+        const excess = roll - Math.min(keep, Math.max(-keep, roll));
+        if (!excess) continue;
+        const turn = new Quaternion().setFromAxisAngle(axis, excess);
+        new Quaternion().fromArray(f, i * 4).multiply(turn).toArray(f, i * 4);
+        turn.invert().multiply(q).toArray(h, i * 4);
+      }
+    }
+  }
+}
+unroll(0.55);
+addForearmTwists(dst, clean);
+if (!BOSS) commanderMotion(dst);
+if (textureSource) await restoreSourceTextures(io, dst, textureSource);
+
 await io.write(outPath, dst);
 console.log(`triangles ${before} -> ${tris()}, clips ${dst.getRoot().listAnimations().length}`);

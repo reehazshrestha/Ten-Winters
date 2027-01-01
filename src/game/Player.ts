@@ -104,7 +104,7 @@ export function vitalityRegen(frac: number): number {
 
 const WALK = 2.9;
 /** With the sword put away, between fights. */
-const CALM_WALK = 1.8;
+const CALM_WALK = 1.4;
 const CALM_RUN = 6;
 /** Side and back steps are slower, matched to their clips so the feet do not skate. */
 const STEP_WALK = 2.2;

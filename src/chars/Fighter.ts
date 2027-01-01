@@ -37,9 +37,14 @@ export interface FighterRig {
 }
 
 export interface Fighter {
+  /** Speech envelope, 0 closed to 1 open; independent of the current body clip. */
+  setMouth?(open: number): void;
+  setCinematic?(on: boolean): void;
   /** Bodies with a scabbard: put the sword away or take it out. */
   setSheathed?(on: boolean, instant?: boolean): void;
   readonly sheathed?: boolean;
+  /** 0 the sword is in the hand, 1 it is in the scabbard. */
+  readonly stow?: number;
   readonly kind: "procedural" | "skinned";
   readonly rig: FighterRig;
   readonly trail: Trail;

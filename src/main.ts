@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { loadBodies } from "./chars/loadBodies";
+import { ABILITY_IDS } from "./game/Abilities";
 import { activeDifficulty, DIFFICULTY, DIFFICULTY_PRESETS, type DifficultyName } from "./game/difficulty";
 import { Input } from "./core/Input";
 import { deflectPosture, Game, KICK_HEAD_POSTURE, MIKIRI_POSTURE } from "./game/Game";
@@ -13,7 +14,7 @@ const canvas = document.getElementById("game") as HTMLCanvasElement;
 const hud = document.getElementById("hud") as HTMLElement;
 const game = new Game(canvas, hud);
 game.start();
-const bodies = loadBodies({ player: game.shinobi, boss: game.general }, (who, body) => game.useBody(who, body));
+const bodies = loadBodies({ player: game.shinobi, boss_jinpachi: game.general, boss_kagemaru: game.general, boss_masatora: game.general }, (who, body) => game.useBody(who, body));
 if (new URLSearchParams(location.search).get("debug") === "anim") void import("./debug/AnimDebug").then((m) => m.mountAnimDebug(game));
 
 type SceneName = "title" | "fight" | "thrust" | "overhead" | "deflect" | "break" | "finisher" | "finisher2" | "victory" | "portrait" | "portrait2" | "closeP" | "closeB" | "closeP2"
@@ -199,7 +200,10 @@ declare global {
 }
 
 mountStory(game, mountSettings(game));
-const touchControls = mountTouchControls(game.input);
+const touchControls = mountTouchControls(game.input, () => {
+  const { abil, gourd } = game.player;
+  return { abilities: ABILITY_IDS.map((id) => ({ charge: abil.charge(id), left: abil.cd[id] })), gourd };
+});
 
 window.__duel = {
   ready: false,

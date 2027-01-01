@@ -4,7 +4,7 @@
  * snow dust kicked up by heavy landings.
  */
 import * as THREE from "three";
-import { Flash, DeathDot, PerilGlyph } from "./Billboards";
+import { Flash, DeathDot, PerilGlyph, SlashMark } from "./Billboards";
 import { Splats, Streaks, coneDir } from "./Particles";
 
 const _d = new THREE.Vector3();
@@ -27,6 +27,7 @@ export class Fx {
   readonly streak = new Flash("streak");
   readonly glyph = new PerilGlyph();
   readonly dot = new DeathDot();
+  readonly slash = new SlashMark();
   /** The clash lights the night: both fighters, the blades and the snow round their feet. */
   readonly light = new THREE.PointLight(0xff9a40, 0, 16, 1.6);
   private lightTau = 0.07;
@@ -94,6 +95,7 @@ export class Fx {
     this.haze.alpha = 0.3;
     this.haze.floorY = -10;
     this.haze.grow = 1.8;
+    scene.add(this.slash.mesh);
     scene.add(this.wisps.mesh, this.feathers.mesh, this.haze.mesh, this.herLight, this.hisLight);
     scene.add(this.embers.mesh, this.flecks.mesh, this.smoke.mesh, this.streak.mesh, this.sparks.mesh, this.ink.mesh, this.dust.mesh, this.splats.mesh, this.flash.mesh, this.glintFlash.mesh, this.dot.mesh, this.light);
   }
@@ -479,6 +481,21 @@ export class Fx {
     this.pulseLight(p, 8, 0xffb070);
   }
 
+  /**
+   * A blow that gets through: the cut's line across the body, a short ring of force, and the
+   * snow jumping off the ground under the two of them.
+   */
+  impact(p: THREE.Vector3, along: THREE.Vector3, k: number, color = new THREE.Color(9, 7, 5)): void {
+    const R = this.R;
+    this.slash.fire(p, along, 1.1 + 0.7 * k, color, 0.14 + 0.05 * k);
+    this.flash.fire(p, 0.6 + 0.5 * k, new THREE.Color(5, 3, 1.8), 0.14, 0.25);
+    for (let i = 0, n = Math.round(34 * k); i < n; i++) {
+      const a = R() * Math.PI * 2;
+      const sp = 1.4 + R() * 3 * k;
+      this.dust.spawn(p.x + Math.cos(a) * 0.25, 0.04 + R() * 0.08, p.z + Math.sin(a) * 0.25, Math.cos(a) * sp, 0.4 + R() * 1.1, Math.sin(a) * sp, 0.3 + R() * 0.35, 0.014 + R() * 0.022, 0.028, 0.5, 0.55, 0.68);
+    }
+  }
+
   /** Blade on armour (player hits the general). */
   armour(p: THREE.Vector3, out: THREE.Vector3, n = 34): void {
     const R = this.R;
@@ -586,6 +603,27 @@ export class Fx {
     }
   }
 
+  /** A footfall in snow: a few flakes kicked back off the sole; a sprint throws a longer plume. */
+  footstep(p: THREE.Vector3, vel: THREE.Vector3, run: boolean): void {
+    const R = this.R;
+    const k = run ? 1 : 0.35;
+    for (let i = 0, n = run ? 16 : 5; i < n; i++) {
+      const a = R() * Math.PI * 2;
+      const sp = (0.3 + R() * 0.8) * (run ? 1.4 : 0.8);
+      this.dust.spawn(p.x + Math.cos(a) * 0.12, 0.04 + R() * 0.05, p.z + Math.sin(a) * 0.12, Math.cos(a) * sp - vel.x * 0.25 * k, 0.25 + R() * (run ? 1.1 : 0.4), Math.sin(a) * sp - vel.z * 0.25 * k, 0.3 + R() * 0.3, 0.012 + R() * 0.02, 0.025, 0.5, 0.55, 0.68);
+    }
+  }
+
+  /** Breath in the cold: a small pale cloud from the mouth that drifts forward and thins. */
+  breath(head: THREE.Vector3, yaw: number): void {
+    const R = this.R;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    for (let i = 0; i < 5; i++) {
+      const sp = 0.25 + R() * 0.3;
+      this.haze.spawn(head.x + fx * 0.15, head.y + 0.06, head.z + fz * 0.15, fx * sp + (R() - 0.5) * 0.08, -0.05 + R() * 0.1, fz * sp + (R() - 0.5) * 0.08, 0.7 + R() * 0.4, 0.018 + R() * 0.012, 0, 0.55, 0.6, 0.7);
+    }
+  }
+
   /** Heavy landing: snow dust ring + a few sparks where the blade hits the tiles. */
   slam(p: THREE.Vector3): void {
     const R = this.R;
@@ -639,6 +677,7 @@ export class Fx {
     this.flash.update(dt);
     this.streak.update(dt);
     this.glintFlash.update(dt);
+    this.slash.update(dt);
     this.lightT += dt;
     this.light.intensity = this.lightPeak * Math.exp(-this.lightT / this.lightTau);
     this.wisps.update(dt);
@@ -671,6 +710,7 @@ export class Fx {
     this.wisps.clear();
     this.feathers.clear();
     this.haze.clear();
+    this.slash.mesh.visible = false;
     this.pops.length = 0;
     this.herLight.intensity = 0;
     this.curseTipOk = false;

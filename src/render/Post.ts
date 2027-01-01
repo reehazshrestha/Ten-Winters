@@ -240,6 +240,11 @@ export class Post {
     this.composer.addPass(new RenderPass(scene, camera));
     // Contact shadows: armour rows, cloth folds and feet on the tiles read as form, not plastic.
     this.ao = new N8AOPostPass(scene, camera, window.innerWidth, window.innerHeight);
+    // N8AO's colour-copy quad defaults to depth testing. Fresh composer output targets
+    // have no cleared scene depth, so the blit can be entirely rejected after resizing.
+    // A full-screen colour copy must not read or write depth.
+    const aoCopy = (this.ao as unknown as { copyQuad: { material: THREE.Material } }).copyQuad.material;
+    aoCopy.depthTest = aoCopy.depthWrite = false;
     this.ao.setQualityMode("Low");
     this.ao.configuration.aoRadius = 0.6;
     this.ao.configuration.distanceFalloff = 0.4;
@@ -337,8 +342,8 @@ export class Post {
   lensFocus(at: THREE.Vector3, scene: boolean): void {
     this.dofPass.enabled = this.dofOn;
     this.focus.copy(at);
-    this.dof.cocMaterial.focusRange = scene ? 4.5 : 16;
-    this.dof.bokehScale = scene ? 3 : 1.6;
+    this.dof.cocMaterial.focusRange = scene ? 6.5 : 16;
+    this.dof.bokehScale = scene ? 2 : 1.6;
   }
 
   /** Colour grade of the current time of day. */

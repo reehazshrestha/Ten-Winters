@@ -68,6 +68,10 @@ export interface SkinnedConfig {
   sword: Socket & {
     tsuba: number;
     blade: number;
+    /** A modelled sword (tools/blender/katana.py) shown in place of the procedural one. */
+    model?: string;
+    /** Bodies that sheathe: the mouth of the scabbard and its direction, model metres, bind pose. */
+    saya?: { at: V3; dir: V3 };
     /**
      * Fit the socket from the hand itself instead of `offset` / `rot` (at `t`, normalized, of `clip`):
      * the grip axis runs through the fist from the pinky knuckle to the index knuckle, the edge
@@ -122,16 +126,16 @@ export const PLAYER_SKIN: SkinnedConfig = {
   glb: "assets/chars/player.glb",
   fbxDir: "/assets/mixamo/player/",
   modelFile: "character",
-  // The young ronin (Grab3D "Samurai", CC0, AI-assisted) driven by the retargeted Mixamo clips.
-  height: 1.78,
+  // Ren: the owner's rigged Tripo samurai (tools/blender/from_rig.py). 1.87 is crest to sole.
+  height: 1.87,
   yawOffset: 0,
   capsuleR: 0.31,
   bones: { hips: "Hips", chest: "Spine2", head: "Head", leftLeg: "LeftLeg", rightLeg: "RightLeg" },
+  mouth: { offset: [0, -0.018, 0], width: 0.042, opening: 0.004, masked: true },
   armsOnly: true,
   twist: {
   },
   // offset / rot: fallback when the hand has no finger bones for `auto`.
-  mouth: { at: [-0.4, 4.58, 7.03], up: [0.106, 7.688, -6.118], forward: [0.1, 6.118, 7.689] },
   sword: {
     bone: "RightHand",
     offset: [0, 0.08, 0.02],
@@ -139,6 +143,9 @@ export const PLAYER_SKIN: SkinnedConfig = {
     scale: 1,
     tsuba: 0.075,
     blade: 0.95,
+    model: "assets/katana_player.glb",
+    // The hilt painted at his belt: where the drawing hand goes, and the way the scabbard runs.
+    saya: { at: [0.23, 1.01, 0.12], dir: [0.17, -0.6, -0.78] },
     auto: { clip: "idle", t: 0, palm: 0.8, lift: 0, side: -0.01, roll: 0, tilt: 0.26 },
   },
   clips: {
@@ -171,7 +178,10 @@ export const PLAYER_SKIN: SkinnedConfig = {
     // Abilities (keys 1-3): firecrackers flung from the hand, the blade raised as the curse takes it,
     // the crow step's dive into the feathers.
     tool: { clip: "block_impact", fit: 0.45, alt: ["hit"] },
-    curse: { clip: "block_impact", fit: 0.6, alt: ["idle"] },
+    // Dedicated planted blade presentation, baked on the hero control rig.
+    curse: { clip: "curse", fit: 0.42, alt: ["block", "idle"] },
+    curseSurge: { clip: "curse_surge", fit: 2.2, alt: ["curse", "block"] },
+    curseSurgeFast: { clip: "curse_surge", fit: 1.1, alt: ["curse", "block"] },
     crow: { clip: "dodge_forward", fit: 0.3, alt: ["dodge"] },
   },
   required: ["idle", "attack1", "attack2", "attack3", "block", "block_impact", "hit", "dodge", "death", "finisher"],
@@ -201,16 +211,16 @@ export const PLAYER_SKIN: SkinnedConfig = {
   rim: { color: 0xb4c8ff, strength: 0.2 },
 };
 
-export const BOSS_SKIN: SkinnedConfig = {
+/** What the three bosses share: the general's clips, timings and sword. Each has its own body. */
+const BOSS_SKIN: SkinnedConfig = {
   name: "boss",
-  glb: "assets/chars/boss.glb",
+  glb: "",
   fbxDir: "/assets/mixamo/boss/",
   modelFile: "character",
   height: 2.1,
   yawOffset: 0,
   capsuleR: 0.41,
   bones: { hips: "Hips", chest: "Spine2", head: "Head", leftLeg: "LeftLeg", rightLeg: "RightLeg" },
-  mouth: { at: [-0.05, 2.55, 11.53], up: [0.137, 7.822, -1.102], forward: [0.022, 1.101, 7.823] },
   sword: {
     bone: "RightHand",
     offset: [0, 0.09, 0.02],
@@ -218,6 +228,7 @@ export const BOSS_SKIN: SkinnedConfig = {
     scale: 1.2,
     tsuba: 0.075,
     blade: 1.06,
+    model: "assets/katana_boss.glb",
     auto: { clip: "idle", t: 0, palm: 0.8, lift: 0, side: -0.01, roll: 0, tilt: 0.26 },
   },
   clips: {
@@ -264,27 +275,26 @@ export const BOSS_SKIN: SkinnedConfig = {
   events: MIXAMO_BOSS,
   plans: MIXAMO_BOSS_PLANS,
   kicks: SPINE_KICK,
-  // The Paladin's own helmet would poke through the close-fitting kabuto. (The export's names are
-  // swapped: "Paladin_J_Nordstrom" is the 932-vertex helmet, "..._Helmet" the 8.6k-vertex body.)
-  hideMeshes: ["Paladin_J_Nordstrom"],
-  // The horned kabuto + menpō (the procedural head group) in place of the Paladin's helmet, and the sode.
-  attach: [
-    { part: "head", bone: "Head", offset: [0, -0.05, 0.0], rot: [0, 0, 0], scale: 1.12 },
-    { part: "sodeR", bone: "RightShoulder", offset: [-0.08, -0.02, 0], rot: [0, 0, 0], scale: 1.08 },
-    { part: "sodeL", bone: "LeftShoulder", offset: [0.08, -0.02, 0], rot: [0, 0, 0], scale: 1.08 },
-    { part: "kusazuri", bone: "Hips", offset: [0, 0, 0], rot: [0, 0, 0], scale: 1.05, upright: true },
-    { part: "suneate", bone: "LeftLeg", offset: [0, 0, 0], rot: [0, 0, 0], scale: 1.1, upright: true },
-    { part: "suneate", bone: "RightLeg", offset: [0, 0, 0], rot: [0, 0, 0], scale: 1.1, upright: true },
-    { part: "kasa", bone: "Head", offset: [0, 0, 0], rot: [0, 0, 0], scale: 1.05, upright: true },
-    { part: "gourd", bone: "Hips", offset: [0, 0, 0], rot: [0, 0, 0], scale: 1.05, upright: true },
-  ],
-  // Tattered cape pinned across the upper back.
-  cloth: [{ index: 0, socket: { bone: "Spine2", offset: [0, -0.12, 0], rot: [0, 0, 0], scale: 1.2 } }],
+  attach: [],
+  cloth: [],
   trail: { color: 0xff6a3a, intensity: 1.0 },
   rim: { color: 0x9fb4e6, strength: 0.17 },
 };
 
-export const SKINS = { player: PLAYER_SKIN, boss: BOSS_SKIN };
+/** Heights are crest to sole. */
+const boss = (id: "jinpachi" | "kagemaru" | "masatora", height: number): SkinnedConfig => ({
+  ...BOSS_SKIN, glb: `assets/chars/boss_${id}.glb`, height,
+  mouth: id === "jinpachi"
+    ? { offset: [0.035, 0.025, 0], width: 0.036, opening: 0.012 }
+    : { offset: [0, -0.015, 0], width: 0.045, opening: 0.004, masked: true },
+});
+
+export const SKINS = {
+  player: PLAYER_SKIN,
+  boss_jinpachi: boss("jinpachi", 2.05),
+  boss_kagemaru: boss("kagemaru", 2.12),
+  boss_masatora: boss("masatora", 2.16),
+};
 
 /**
  * Which bodies to use. "auto": skinned when its files exist and load cleanly, else procedural.

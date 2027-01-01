@@ -101,6 +101,70 @@ export class Flash {
   }
 }
 
+/**
+ * The mark of a cut: a hair-thin crescent drawn across the point of impact along the blade's
+ * travel, snapping out to full length in the first instant and thinning away.
+ */
+export class SlashMark {
+  readonly mesh: THREE.Mesh;
+  private readonly mat: THREE.ShaderMaterial;
+  private t = 1;
+  private dur = 0.16;
+
+  constructor() {
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { uT: { value: 1 }, uC: { value: new THREE.Color() }, uDir: { value: new THREE.Vector3(1, 0, 0) }, uLen: { value: 1 } },
+      vertexShader: /* glsl */ `
+        uniform vec3 uDir; uniform float uLen; uniform float uT; varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          vec2 d = (viewMatrix * vec4(uDir, 0.0)).xy;
+          d = length(d) > 1e-3 ? normalize(d) : vec2(1.0, 0.0);
+          float grow = 1.0 - pow(1.0 - min(uT * 3.0, 1.0), 3.0);
+          mv.xy += d * position.x * uLen * grow + vec2(-d.y, d.x) * position.y * uLen * 0.16;
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uT; uniform vec3 uC; varying vec2 vUv;
+        void main() {
+          vec2 p = (vUv - 0.5) * 2.0;
+          float taper = max(1.0 - p.x * p.x, 0.0);
+          float y = p.y - 0.35 * (taper - 0.6);
+          float w = max(taper * (1.0 - uT), 0.02);
+          float line = exp(-y * y * 90.0 / (w * w));
+          gl_FragColor = vec4(uC * line * taper * (1.0 - uT), 1.0);
+        }`,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 8;
+    this.mesh.visible = false;
+  }
+
+  fire(p: THREE.Vector3, dir: THREE.Vector3, length: number, color: THREE.Color, dur = 0.16): void {
+    this.mesh.position.copy(p);
+    this.mat.uniforms.uDir.value.copy(dir);
+    this.mat.uniforms.uLen.value = length;
+    this.mat.uniforms.uC.value.copy(color);
+    this.t = 0;
+    this.dur = dur;
+    this.mesh.visible = true;
+    this.update(0);
+  }
+
+  update(dt: number): void {
+    if (!this.mesh.visible) return;
+    this.t += dt / this.dur;
+    if (this.t >= 1) this.mesh.visible = false;
+    else this.mat.uniforms.uT.value = this.t;
+  }
+}
+
 const _proj = new THREE.Vector3();
 
 /**

@@ -33,6 +33,8 @@ export class Input {
   /** Real-time clock (seconds), set by the game each frame; prompts are debounced with it. */
   realClock = 0;
   locked = false;
+  /** The last press was a finger or pen: no pointer lock then (locked pointer events report 0, 0). */
+  private touching = false;
   /** Clicks may take pointer lock (the fight only; menus keep a free cursor). */
   lockable = false;
   private prompt: { keys: "any" | "menu"; at: number; stale: Set<string> } | null = null;
@@ -62,6 +64,9 @@ export class Input {
     // (title "tap to begin", death / defeat / victory). Each pointer is its own source so one
     // finger already down when the prompt arms cannot answer it.
     const touchSrc = (e: PointerEvent) => `Touch${e.pointerId}`;
+    window.addEventListener("pointerdown", (e) => {
+      this.touching = e.pointerType === "touch" || e.pointerType === "pen";
+    }, { capture: true });
     window.addEventListener("pointerdown", (e) => {
       if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
       const t = e.target as Element | null;
@@ -275,7 +280,7 @@ export class Input {
   private releasing = false;
 
   requestLock(): void {
-    if (document.pointerLockElement === this.canvas) return;
+    if (this.touching || document.pointerLockElement === this.canvas) return;
     try {
       const p = this.canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
       p?.catch?.(() => {});

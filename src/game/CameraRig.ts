@@ -263,16 +263,19 @@ export class CameraRig {
       rate = this.modeT < 0.05 ? 1000 : 3.4;
       lookRate = this.modeT < 0.05 ? 1000 : 4.2;
     } else if (this.mode === "surge") {
-      // Power-up: swing round in front of Ren, from the blade at his hip up to his face.
+      // Frame the planted blade presentation from one side. Crossing the duel line put
+      // the nearby boss between the camera and Ren, hiding the casting arms.
       const ax = _v.subVectors(boss, player).setY(0);
+      const gap = ax.length();
       if (ax.lengthSq() < 1e-4) ax.set(0, 0, 1);
       ax.normalize();
       const side = _w.set(-ax.z, 0, ax.x);
       const u = smooth(clamp(this.modeT / 2.0, 0, 1));
-      P.copy(player).addScaledVector(ax, lerp(2.5, 1.45, u)).addScaledVector(side, lerp(1.7, -0.55, u));
-      P.y = lerp(0.4, 1.5, u);
+      const ahead = Math.min(1.65, Math.max(0.55, gap * 0.45));
+      P.copy(player).addScaledVector(ax, ahead).addScaledVector(side, lerp(2.3, 1.9, u));
+      P.y = lerp(1.05, 1.4, u);
       L.copy(playerChest);
-      L.y = lerp(0.85, 1.4, u);
+      L.y = lerp(1.15, 1.3, u);
       rate = this.modeT < 0.05 ? 1000 : 8;
       lookRate = this.modeT < 0.05 ? 1000 : 9;
     } else if (this.mode === "victory") {

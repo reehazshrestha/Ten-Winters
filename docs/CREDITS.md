@@ -1,5 +1,9 @@
 ## Player character
-"Samurai" by Grab3D, CC0 1.0, AI-assisted (Meshy base mesh and textures). https://grab3d.com/models/characters/samurai/ - downloaded 2026-12-28, mesh simplified and re-skinned with this game's Mixamo clips. Disclose AI assistance where a store requires it. Licence text: assets_src/samurai-grab3d-LICENSE.txt
+Characters (`public/assets/chars/player.glb`, `boss_jinpachi.glb`, `boss_kagemaru.glb`, `boss_masatora.glb`) and gate (`public/assets/gate.glb`): AI-generated with Tripo, supplied by the project owner on 2026-12-31 as `samurai.glb`, `first.glb`, `second.glb`, `finalboss.glb`, `gate.glb`. The final boss now uses a later T-pose download (`tripo_pbr_model_f6de2a19-..._meshopt.glb`, its sword removed) in place of `finalboss.glb`, taken from its Tripo-rigged export (`newsamuraiwithrig.glb`, skeleton and skin weights kept, `tools/blender/from_rig.py`). Decimated, textures reduced, rigged in Blender and animated with this game's clips (`tools/blender/`, `tools/retarget_hero.mjs`); the first boss's spear removed; the gate split into frame and doors. The usage rights depend on the owner's Tripo plan and have **not been checked**: confirm them before publishing, and disclose AI assistance where a store requires it.
+
+The hero is now built from the owner's Mixamo-rigged Tripo export `newplayer.glb` (in place of `samurai.glb`), and both swords (`public/assets/katana_player.glb`, `katana_boss.glb`) from the owner's `pairofkatana.glb`, AI-generated with Tripo (`tools/blender/from_rig.py`, `katana.py`). Same licence caveat.
+
+Motion: Mixamo clips and hand-authored keyframes (the unarmed walk and stance). `assets_src/general-clips.glb` (the earlier boss file) is kept only as the source of the combat clips.
 
 ## Recorded SFX (`public/assets/sfx/`), all CC0 1.0
 Generated from the extracted CC0 downloads by `tools/sfx/make_sfx.py`: each output is trimmed, mono 44.1 kHz, peak-normalised and written as OGG Vorbis (quality 3); total folder 479 KB for 62 files, under the 3 MB budget. Licences were checked on each source's own page and in the downloaded readme/LICENSE.
@@ -24,3 +28,5 @@ Trimmed, mono, level-matched to the files they replace. Freesound ids:
 - `clang_0..3`: 334169, 326797, 326867, 326789.
 - `hitFlesh_0..3`: 547042, 547036, 411122, 547041.
 - `gate_open` (new): 683434.
+
+- Walk and run motion: keyframed by eye after the owner-supplied reference videos `walk.mp4` and `run.mp4`. Source and licence of those videos unknown.

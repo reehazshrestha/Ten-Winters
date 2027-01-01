@@ -10,6 +10,7 @@ export interface Settings {
   preset: "auto" | "low" | "medium" | "high" | "ultra" | "custom";
   /** 0 = automatic, otherwise a fraction of the window size. */
   resolution: number;
+  textureDetail: 1024 | 2048 | 4096 | 8192;
   smaa: "low" | "medium" | "high";
   shadows: 0 | 1024 | 2048 | 4096;
   ao: boolean;
@@ -34,13 +35,13 @@ export interface Settings {
   weather: Weather | "auto";
 }
 
-type Graphics = Pick<Settings, "resolution" | "smaa" | "shadows" | "ao" | "bloom" | "godRays" | "depthOfField" | "film" | "lanterns" | "snow" | "foliage" | "motionBlur" | "reflections" | "sharpShadows">;
+type Graphics = Pick<Settings, "resolution" | "textureDetail" | "smaa" | "shadows" | "ao" | "bloom" | "godRays" | "depthOfField" | "film" | "lanterns" | "snow" | "foliage" | "motionBlur" | "reflections" | "sharpShadows">;
 
 export const PRESETS: Record<"low" | "medium" | "high" | "ultra", Graphics> = {
-  low: { resolution: 0, smaa: "low", shadows: 0, ao: false, bloom: false, godRays: false, depthOfField: false, film: false, lanterns: false, snow: 0.2, foliage: false, motionBlur: 0, reflections: false, sharpShadows: true },
-  medium: { resolution: 0, smaa: "medium", shadows: 1024, ao: false, bloom: true, godRays: true, depthOfField: true, film: true, lanterns: true, snow: 0.7, foliage: true, motionBlur: 0.5, reflections: true, sharpShadows: true },
-  high: { resolution: 0, smaa: "medium", shadows: 2048, ao: true, bloom: true, godRays: true, depthOfField: true, film: true, lanterns: true, snow: 1, foliage: true, motionBlur: 0.5, reflections: true, sharpShadows: true },
-  ultra: { resolution: 1.25, smaa: "high", shadows: 4096, ao: true, bloom: true, godRays: true, depthOfField: true, film: true, lanterns: true, snow: 1, foliage: true, motionBlur: 0.5, reflections: true, sharpShadows: true },
+  low: { textureDetail: 1024, resolution: 0, smaa: "low", shadows: 0, ao: false, bloom: false, godRays: false, depthOfField: false, film: false, lanterns: false, snow: 0.2, foliage: false, motionBlur: 0, reflections: false, sharpShadows: true },
+  medium: { textureDetail: 2048, resolution: 0, smaa: "medium", shadows: 1024, ao: false, bloom: true, godRays: true, depthOfField: true, film: true, lanterns: true, snow: 0.7, foliage: true, motionBlur: 0.5, reflections: true, sharpShadows: true },
+  high: { textureDetail: 4096, resolution: 0, smaa: "medium", shadows: 2048, ao: true, bloom: true, godRays: true, depthOfField: true, film: true, lanterns: true, snow: 1, foliage: true, motionBlur: 0.5, reflections: true, sharpShadows: true },
+  ultra: { textureDetail: 8192, resolution: 1.25, smaa: "high", shadows: 4096, ao: true, bloom: true, godRays: true, depthOfField: true, film: true, lanterns: true, snow: 1, foliage: true, motionBlur: 0.5, reflections: true, sharpShadows: true },
 };
 
 const KEY = "ten-winters.settings";
@@ -70,6 +71,7 @@ function load(renderer: string): Settings {
   if (out.preset === "auto") Object.assign(out, PRESETS[detectPreset(renderer)]);
   // Named presets follow their current values, not the ones stored when they were picked.
   else if (out.preset in PRESETS) Object.assign(out, PRESETS[out.preset as keyof typeof PRESETS]);
+  if (![1024, 2048, 4096, 8192].includes(out.textureDetail)) out.textureDetail = 2048;
   return out;
 }
 
@@ -84,6 +86,7 @@ const TABS: { name: string; rows: Row[] }[] = [
     name: "Graphics",
     rows: [
       { k: "preset", label: "Quality preset", help: "Auto picks one for your graphics chip. Changing any graphics row switches to Custom.", options: [["auto", "Auto"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["ultra", "Ultra"], ["custom", "Custom"]] },
+      { k: "textureDetail", label: "Texture detail", help: "Armour, character and environment detail, including cutscenes. Higher settings use more graphics memory.", options: [[1024, "Low (1K)"], [2048, "Medium (2K)"], [4096, "High (4K)"], [8192, "Ultra (source)"]] },
       { k: "shadows", label: "Shadows", help: "Sharpness of moon and lantern shadows.", options: [[0, "Off"], [1024, "Low"], [2048, "High"], [4096, "Ultra"]] },
       { k: "ao", label: "Contact shadows", help: "Soft shading where things touch. The most expensive effect.", options: ON_OFF },
       { k: "lanterns", label: "Lantern lighting", help: "Warm light cast by the lanterns.", options: ON_OFF },

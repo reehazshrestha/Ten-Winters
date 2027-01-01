@@ -256,6 +256,8 @@ export class Shinobi extends Character {
       // Abilities: a throw from the off hand, igniting the blade, the crow step's vanish.
       tool: new Clip("tool", [k(0, S), k(0.08, G), k(0.2, G), k(0.45, S)]),
       curse: new Clip("curse", [k(0, S), k(0.12, G), k(0.42, G), k(0.6, S)]),
+      curseSurge: new Clip("curseSurge", [k(0, S), k(0.65, G), k(1.1, G), k(1.5, G), k(2.2, S)]),
+      curseSurgeFast: new Clip("curseSurgeFast", [k(0, S), k(0.325, G), k(0.55, G), k(0.75, G), k(1.1, S)]),
       crow: new Clip("crow", [k(0, S), k(0.09, DODGE_LOW), k(0.3, DODGE_LOW), k(0.42, S)]),
     };
     super(SHINOBI_DIMS, clips.idle, 0xbfd6ff, 1.1);

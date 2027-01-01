@@ -9,7 +9,7 @@ import type { Character } from "./Character";
 import type { Fighter } from "./Fighter";
 import { CHAR_MODE, SKINS } from "./skinnedConfig";
 
-export type Who = "player" | "boss";
+export type Who = keyof typeof SKINS;
 
 export function bodyMode(): "auto" | "procedural" | "skinned" {
   const q = new URLSearchParams(location.search).get("chars");
@@ -26,7 +26,7 @@ export function availableFiles(who: Who): { glb?: string; fbx?: Record<string, s
 
 export async function loadBodies(sources: Record<Who, Character>, use: (who: Who, body: Fighter) => void): Promise<void> {
   if (bodyMode() === "procedural") return;
-  const wanted = (["player", "boss"] as const).filter((w) => availableFiles(w));
+  const wanted = (Object.keys(SKINS) as Who[]).filter((w) => availableFiles(w));
   if (!wanted.length) return;
   const { SkinnedCharacter } = await import("./SkinnedCharacter");
   await Promise.all(

@@ -1,3 +1,4 @@
+import { registerAssetTextures } from "../render/assetQuality";
 /**
  * Where a fight happens. The story walks Ren from the shut gate, up the bamboo way, to the roof of
  * the keep; "keep" is the original rooftop (also used by duel mode). The other two stand the same
@@ -5,6 +6,7 @@
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { rng } from "../core/math";
 import { grime } from "./grime";
 import { snowify } from "./materials";
@@ -125,7 +127,11 @@ export class Stages {
     const painted = new THREE.Group();
     painted.name = "pine";
     for (const [geo, mat] of pine()) painted.add(new THREE.Mesh(geo, mat));
-    const piece = (name: string) => (name === "pine" ? painted : gltf.scene.getObjectByName(name)!);
+    // The gate and its two doors are their own model (tools/blender/gate.py).
+    const gateModel = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(new URL("gate.glb", new URL(url, document.baseURI)).href);
+    registerAssetTextures(gateModel.scene);
+    const own = new Set(["gatehouse", "door_l", "door_r"]);
+    const piece = (name: string) => (name === "pine" ? painted : (own.has(name) ? gateModel.scene : gltf.scene).getObjectByName(name)!);
     /** One instanced mesh per material of a piece, however many times it stands in the stage. */
     const place = (into: THREE.Group, name: string, spots: Spot[], shadows = false) => {
       const src = piece(name);
@@ -224,7 +230,7 @@ export class Stages {
         return door;
       });
       this.doors.set(id, doors);
-      place(into, "wall", [...run([-HALF, BACK], [-5.4, BACK], 1.5), ...run([5.4, BACK], [HALF, BACK], 1.5)], true);
+      place(into, "wall", [...run([-HALF, BACK], [-5.3, BACK], 1.5), ...run([5.3, BACK], [HALF, BACK], 1.5)], true);
     };
 
     // The roof of the keep gets a low parapet all round, under the sight line to the mountains.

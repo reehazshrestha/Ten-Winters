@@ -10,6 +10,7 @@ import type { BodyVariant, Fighter } from "./Fighter";
 export class FighterSlot implements Fighter {
   active: Fighter;
   private sword = false;
+  private cinematic = false;
   private scene: THREE.Scene | null = null;
   private last: [string, number, number] = ["idle", 0, 0];
   private variant: BodyVariant | null = null;
@@ -48,6 +49,7 @@ export class FighterSlot implements Fighter {
     next.setSheathed?.(this.sword, true);
     (next as Fighter & { ref?: Fighter | null }).ref = next === this.procedural ? null : this.procedural;
     next.setVariant?.(this.variant);
+    next.setCinematic?.(this.cinematic);
     next.play(this.last[0], 0, this.last[1] + this.last[2]);
     next.resetCloth();
   }
@@ -111,9 +113,21 @@ export class FighterSlot implements Fighter {
   frame(dt: number): void {
     this.active.frame(dt);
   }
+  setCinematic(on: boolean): void {
+    this.cinematic = on;
+    this.active.setCinematic?.(on);
+  }
+  setMouth(open: number): void {
+    this.active.setMouth?.(open);
+  }
+
   setGlow(color: THREE.Color | null, k = 0, body = 0): void {
     this.active.setGlow?.(color, k, body);
   }
+  get stow(): number {
+    return this.active.stow ?? 0;
+  }
+
   setSheathed(on: boolean, instant?: boolean): void {
     this.sword = on;
     this.active.setSheathed?.(on, instant);

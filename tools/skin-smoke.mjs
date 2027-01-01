@@ -70,7 +70,7 @@ const results = await page.evaluate(async () => {
   };
 
   const P = SKINS.player;
-  const B = SKINS.boss;
+  const B = SKINS.boss_masatora;
   const extra = ["walk", "walk_back", "strafe_left", "strafe_right", "run", "stagger", "jump"];
   const pAsset = await makeAsset(1.8, "mixamorig", [...new Set([...P.required, ...extra])]);
   // Boss uses the other Mixamo naming variant (mixamorig1_) to exercise normalization.
@@ -172,7 +172,7 @@ const results = await page.evaluate(async () => {
 
   // Swap both into the game and play a stepped fight.
   g.useBody("player", pBody);
-  g.useBody("boss", bBody);
+  g.useBody("boss_masatora", bBody);
   g.toTitle();
   const kinds = [g.playerBody.kind, g.bossBody.kind].join("/");
   g.startFight();
@@ -194,11 +194,11 @@ const results = await page.evaluate(async () => {
     if (g.state !== "fight") break;
   }
   for (const cl of bBody.cloths) if (![...cl.cloth.mesh.geometry.attributes.position.array].every(Number.isFinite)) clothOk = false;
-  check("game: fight runs on two skinned bodies (timings from their events)", kinds === "skinned/skinned" && nan === 0 && g.boss.serial > serial0 && !windows.includes("MISMATCH") && clothOk && bBody.cloths.length === 1 && pBody.cloths.length === 2, `bodies ${kinds}, attacks ${g.boss.serial - serial0} (${windows.join(",")}), NaN ${nan}, cape+scarf cloth finite ${clothOk}, state ${g.state}, deflects ${g.stats.deflects}, hits ${g.stats.hitsTaken}`);
+  check("game: fight runs on two skinned bodies (timings from their events)", kinds === "skinned/skinned" && nan === 0 && g.boss.serial > serial0 && !windows.includes("MISMATCH") && clothOk && bBody.cloths.length === B.cloth.length && pBody.cloths.length === P.cloth.length, `bodies ${kinds}, attacks ${g.boss.serial - serial0} (${windows.join(",")}), NaN ${nan}, cape+scarf cloth finite ${clothOk}, state ${g.state}, deflects ${g.stats.deflects}, hits ${g.stats.hitsTaken}`);
 
   // And back to the procedural rig.
   g.useBody("player", g.shinobi);
-  g.useBody("boss", g.general);
+  g.useBody("boss_masatora", g.general);
   g.toTitle();
   check("fallback: swapping back to the procedural rig", g.playerBody.kind === "procedural" && g.bossBody.kind === "procedural" && g.shinobi.rig.root.visible && !pBody.rig.root.visible, `bodies ${g.playerBody.kind}/${g.bossBody.kind}`);
   g.resume();

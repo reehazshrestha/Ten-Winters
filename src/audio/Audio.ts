@@ -168,12 +168,12 @@ export class GameAudio {
       src.buffer = buf;
       const g = ctx.createGain();
       g.gain.value = 1;
-      src.connect(g).connect(this.mix.voice);
       if (!this.lineMeter || this.lineMeter.context !== ctx) {
         this.lineMeter = ctx.createAnalyser();
         this.lineMeter.fftSize = 512;
       }
-      src.connect(this.lineMeter);
+      this.lineMeter.disconnect();
+      src.connect(this.lineMeter).connect(g).connect(this.mix.voice);
       this.lineSrc = src;
       this.lineId = id;
       this.lineGain = g;
@@ -233,6 +233,7 @@ export class GameAudio {
         /* already stopped */
       }
       this.lineSrc.disconnect();
+      this.lineMeter?.disconnect();
       this.lineGain?.disconnect();
       this.lineSrc = null;
       this.lineGain = null;

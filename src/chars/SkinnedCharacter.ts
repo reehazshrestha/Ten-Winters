@@ -1,3 +1,4 @@
+import { addLining } from "./lining";
 /**
  * A Mixamo-rigged body driven by an AnimationMixer, behind the same Fighter interface as the
  * procedural rig. Loads the converted GLB (GLTFLoader + meshopt) or, with CHARS_FBX=1 on the dev
@@ -14,8 +15,9 @@
  * skeleton and in every track, the Hips' horizontal motion is stripped (root motion; gameplay moves
  * the fighter), and the katana plus reused procedural parts hang in bone sockets.
  */
-import { ARM_OUT, CALM, LEG_OUT, SHOULDER_WIDTH, DRAW_TIME, SAYA_DIR, SAYA_MOUTH } from "./scabbard";
+import { CALM, CALM_SPEED, DRAW_TIME } from "./scabbard";
 import { easeWrists, findWrists } from "./wrists";
+import { shareSwordTextures } from "./sourceTextures";
 import { armourPart } from "./armour";
 import * as THREE from "three";
 import { addMouth } from "./mouth";
@@ -146,6 +148,15 @@ export class SkinnedCharacter implements Fighter {
   private readonly fading = new Map<THREE.AnimationAction, { w0: number; t: number; dur: number }>();
   private cur: THREE.AnimationAction | null = null;
   private logical = "idle";
+  private cinematic = false;
+  setCinematic(on: boolean): void {
+    this.cinematic = on;
+    if (on) {
+      this.guardAt(null);
+      this.avoid = false;
+      this.gripBlend = this.gripWeight = 0;
+    }
+  }
   private loco = "";
   private seq: Seq | null = null;
   private readonly swordSocket: THREE.Object3D;
@@ -200,6 +211,7 @@ export class SkinnedCharacter implements Fighter {
     model: THREE.Object3D,
     clips: THREE.AnimationClip[],
     source: Character,
+    steel: THREE.Object3D | null,
   ) {
     this.source = source;
     if (cfg.rim) this.rimBase.set(cfg.rim.color).multiplyScalar(cfg.rim.strength);
@@ -224,7 +236,7 @@ export class SkinnedCharacter implements Fighter {
         // Skinned bounds follow the bind pose: animated limbs would pop out of the frustum.
         o.frustumCulled = false;
         // Armour seen at a grazing angle stays sharp.
-        for (const m of [(o as THREE.Mesh).material].flat() as THREE.MeshStandardMaterial[]) for (const tex of [m.map, m.normalMap, m.roughnessMap]) if (tex) tex.anisotropy = 8;
+        for (const m of [(o as THREE.Mesh).material].flat() as THREE.MeshStandardMaterial[]) for (const tex of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) if (tex) tex.anisotropy = 16;
         if (cfg.rim) for (const m of [(o as THREE.Mesh).material].flat()) addRim(m as THREE.MeshStandardMaterial, this.rimColor, this.glowBody);
       }
     });
@@ -238,6 +250,7 @@ export class SkinnedCharacter implements Fighter {
     this.rig.root.add(model);
     this.rig.root.updateMatrixWorld(true);
 
+    addLining(this.rig.root, this.bones);
     const hips = this.bones.get(cfg.bones.hips);
     const rest = hips ? hips.position.clone() : new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0);
@@ -260,11 +273,21 @@ export class SkinnedCharacter implements Fighter {
         // is world up in the Hips' parent frame (Mixamo armatures are Z-up under a -90° X turn).
         if (bone === cfg.bones.hips && p.propertyName === "position") {
           const v = t.values;
+          const first = new THREE.Vector3().fromArray(v, 0);
+          const drift = new THREE.Vector3().fromArray(v, v.length - 3).sub(first);
+          const sway = new THREE.Vector3();
+          const allowSway = cfg.name === "player" && clip.name === CALM.run;
+          const swayLimit = 0.045 / Math.max(1e-6, hips?.parent?.getWorldScale(new THREE.Vector3()).x ?? 1);
           for (let i = 0; i < v.length; i += 3) {
+            if (allowSway) {
+              // Keep the captured weight transfer, without any accumulated root travel.
+              sway.fromArray(v, i).sub(first).addScaledVector(drift, -i / Math.max(3, v.length - 3));
+              sway.addScaledVector(up, -sway.dot(up)).clampLength(0, swayLimit);
+            } else sway.set(0, 0, 0);
             const k = (v[i] - rest.x) * up.x + (v[i + 1] - rest.y) * up.y + (v[i + 2] - rest.z) * up.z;
-            v[i] = rest.x + up.x * k;
-            v[i + 1] = rest.y + up.y * k;
-            v[i + 2] = rest.z + up.z * k;
+            v[i] = rest.x + up.x * k + sway.x;
+            v[i + 1] = rest.y + up.y * k + sway.y;
+            v[i + 2] = rest.z + up.z * k + sway.z;
           }
         }
       }
@@ -292,6 +315,28 @@ export class SkinnedCharacter implements Fighter {
         }
       this.clips.set(clip.name, clip);
     }
+    // Dialogue uses a held authored stance with a small breath, not a combat/IK idle loop.
+    const idle = this.clips.get(cfg.locomotion.idle);
+    if (idle) {
+      const tracks = idle.tracks.map(track => {
+        const clone = track.clone();
+        const size = track.getValueSize();
+        clone.times = new Float32Array([0, 1, 2, 3, 4]);
+        const values = new Float32Array(size * 5);
+        for (let i = 0; i < 5; i++) {
+          values.set(track.values.slice(0, size), i * size);
+          if (track.name === cfg.bones.hips + ".position") {
+            const breath = Math.sin(i * Math.PI / 2) * 0.002 / Math.max(1e-6, hips?.parent?.getWorldScale(new THREE.Vector3()).x ?? 1);
+            values[i * size] += up.x * breath;
+            values[i * size + 1] += up.y * breath;
+            values[i * size + 2] += up.z * breath;
+          }
+        }
+        clone.values = values;
+        return clone;
+      });
+      this.clips.set("idle__cinematic", new THREE.AnimationClip("idle__cinematic", 4, tracks));
+    }
     // Guarding on the move: the guard pose on the upper body over the walk / strafe legs.
     const LOWER = /^(Hips|(Left|Right)(UpLeg|Leg|Foot|ToeBase|Toe_End))\./;
     const g = cfg.clips.guard?.clip;
@@ -312,9 +357,18 @@ export class SkinnedCharacter implements Fighter {
     // Katana (and reused procedural parts) in bone sockets, in world metres.
     this.swordSocket = this.socket(cfg.sword);
     this.fitSword();
+    const hipBone = this.bones.get("Hips");
+    if (cfg.sword.saya && hipBone) {
+      // Kept in the hip bone's frame, so the scabbard's place rides with the body.
+      this.rig.root.updateMatrixWorld(true);
+      const at = new THREE.Vector3(...cfg.sword.saya.at);
+      const to = hipBone.worldToLocal(at.clone().add(new THREE.Vector3(...cfg.sword.saya.dir)));
+      this.saya = { mouth: hipBone.worldToLocal(at), dir: new THREE.Vector3() };
+      this.saya.dir.subVectors(to, this.saya.mouth).normalize();
+    }
     this.sockPos.copy(this.swordSocket.position);
     this.sockQ.copy(this.swordSocket.quaternion);
-    const sword = source.part("sword");
+    const sword = steel ?? source.part("sword");
     if (sword) for (const c of sword.children) this.swordSocket.add(c.clone());
     const matClones = new Map<THREE.Material, THREE.Material>();
     const ownMaterial = (m: THREE.Material): THREE.Material => {
@@ -411,7 +465,20 @@ export class SkinnedCharacter implements Fighter {
             });
         }
       } else return null;
-      return SkinnedCharacter.fromParts(cfg, model, clips, source);
+      let steel: THREE.Object3D | null = null;
+      if (cfg.sword.model) {
+        const url = new URL(import.meta.env.BASE_URL + cfg.sword.model, document.baseURI).href;
+        // A sword that fails to load leaves the procedural one in his hand.
+        steel = await new GLTFLoader().loadAsync(url).then(
+          (g) => g.scene,
+          (e: Error) => (console.warn(`[chars] ${cfg.name}: no sword model (${e.message})`), null),
+        );
+        if (steel) shareSwordTextures(steel);
+        steel?.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+        });
+      }
+      return SkinnedCharacter.fromParts(cfg, model, clips, source, steel);
     } catch (e) {
       console.warn(`[chars] ${cfg.name}: could not load (${(e as Error).message}) — keeping the procedural body`);
       return null;
@@ -419,7 +486,7 @@ export class SkinnedCharacter implements Fighter {
   }
 
   /** Validate required clips and build; null (with a warning) if any are missing. */
-  static fromParts(cfg: SkinnedConfig, model: THREE.Object3D, clips: THREE.AnimationClip[], source: Character): SkinnedCharacter | null {
+  static fromParts(cfg: SkinnedConfig, model: THREE.Object3D, clips: THREE.AnimationClip[], source: Character, steel: THREE.Object3D | null = null): SkinnedCharacter | null {
     const names = new Set(clips.map((c) => normalizeClip(c.name)));
     // ?anyclips (debug): accept a body with required clips missing, to fit sockets while files arrive.
     const loose = new URLSearchParams(location.search).has("anyclips");
@@ -428,7 +495,7 @@ export class SkinnedCharacter implements Fighter {
       console.warn(`[chars] ${cfg.name}: missing clips ${missing.join(", ")} — keeping the procedural body`);
       return null;
     }
-    return new SkinnedCharacter(cfg, model, clips, source);
+    return new SkinnedCharacter(cfg, model, clips, source, steel);
   }
 
   /** Bone lookup by normalized name (debug / tests). */
@@ -469,6 +536,7 @@ export class SkinnedCharacter implements Fighter {
     this.mixer.update(0);
     this.rig.root.updateMatrixWorld(true);
     const w = (b: THREE.Object3D) => b.getWorldPosition(new THREE.Vector3());
+    const offHand = this.bones.get("LeftHand");
     const pw = w(hand);
     const pi = w(index);
     const pm = w(middle);
@@ -483,6 +551,41 @@ export class SkinnedCharacter implements Fighter {
     if (a.tilt) qW.multiply(_q.setFromAxisAngle(_ax.set(1, 0, 0), a.tilt));
     const knuckles = pi.clone().add(pm).add(pp).multiplyScalar(1 / 3);
     const grip = pw.clone().lerp(knuckles, a.palm).addScaledVector(dir, a.lift).addScaledVector(edge, a.side);
+    const li = this.bones.get("LeftHandIndex1"), lm = this.bones.get("LeftHandMiddle1"), lp = this.bones.get("LeftHandPinky1");
+    if (offHand && li && lm && lp) {
+      const leftWorld = offHand.getWorldQuaternion(new THREE.Quaternion());
+      const inverse = leftWorld.clone().invert(), origin = w(offHand);
+      const along = w(li).sub(w(lp)).applyQuaternion(inverse).normalize();
+      const front = w(lm).sub(origin).applyQuaternion(inverse);
+      front.addScaledVector(along, -front.dot(along)).normalize();
+      const localBasis = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+        along.clone().cross(front), along, front)).invert();
+      this.gripBasis.copy(localBasis);
+      const candidates = Array.from({ length: 24 }, (_, i) => ({ roll: i * Math.PI / 12,
+        q: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), i * Math.PI / 12).multiply(localBasis) }));
+      this.gripPalm.copy(w(li).add(w(lm)).add(w(lp)).multiplyScalar(1 / 3)
+        .sub(origin).multiplyScalar(a.palm).applyQuaternion(inverse));
+      const upper = this.bones.get("LeftArm"), elbow = this.bones.get("LeftForeArm");
+      const rest = this.wrists.find(w => w.hand === offHand)?.rest;
+      const score = (candidate: THREE.Quaternion) => {
+        const wanted = qW.clone().multiply(candidate);
+        if (!upper || !elbow || !rest) return wanted.angleTo(leftWorld);
+        const a = w(upper), b = w(elbow), c = w(offHand);
+        const l1 = a.distanceTo(b), l2 = b.distanceTo(c);
+        const goal = grip.clone().add(new THREE.Vector3(0, -0.095, 0).applyQuaternion(qW))
+          .sub(this.gripPalm.clone().applyQuaternion(wanted));
+        const axis = goal.sub(a), distance = Math.max(1e-5, axis.length());
+        const reach = THREE.MathUtils.clamp(distance, Math.abs(l1 - l2) + 1e-5, l1 + l2 - 1e-5);
+        const cone = Math.acos(THREE.MathUtils.clamp((reach * reach + l2 * l2 - l1 * l1) / (2 * reach * l2), -1, 1));
+        const fore = offHand.position.clone().normalize().applyQuaternion(wanted.clone().multiply(rest.clone().invert()));
+        return Math.abs(fore.angleTo(axis.normalize()) - cone) + Math.max(0, distance - reach) * 10;
+      };
+      const selected = candidates.sort((a, b) => score(a.q) - score(b.q))[0];
+      this.gripRoll = selected.roll;
+      this.gripRotation.copy(selected.q);
+      this.gripCalibrated = true;
+    }
+
     // World pose → the hand bone's frame (the socket keeps its uniform scale). Before `stop()`:
     // the mixer restores the bind pose once no action drives the bones.
     this.swordSocket.position.copy(grip.applyMatrix4(hand.matrixWorld.clone().invert()));
@@ -842,6 +945,7 @@ export class SkinnedCharacter implements Fighter {
       this.tau += want - this.rewound;
       this.applyWarp();
     }
+    this.undoTwist();
     this.mixer.update(want - this.rewound);
     this.held += this.rewound - want;
     this.rewound = want;
@@ -933,6 +1037,7 @@ export class SkinnedCharacter implements Fighter {
   /** The blow connected (held at the contact) and wasn't guarded: from here the blade may lift clear. */
   private landed = false;
   private readonly sockPos = new THREE.Vector3();
+  private saya: { mouth: THREE.Vector3; dir: THREE.Vector3 } | null = null;
   private readonly sockQ = new THREE.Quaternion();
 
   /**
@@ -944,7 +1049,7 @@ export class SkinnedCharacter implements Fighter {
 
   /** The mixer only rewrites bones whose clip value changed, so put ours back before it runs. */
   private undoTwist(): void {
-    for (const u of this.untwisted) {
+    for (const u of this.untwisted.reverse()) {
       u.bone.position.copy(u.p);
       u.bone.quaternion.copy(u.q);
     }
@@ -1014,7 +1119,12 @@ export class SkinnedCharacter implements Fighter {
   }
 
   private applyArms(dt = 0): void {
-    if (this.logical === "recoil") return this.releaseArms(dt);
+    // Save the sampled pose before any procedural corrections, including untracked clip bones.
+    for (const bone of this.cfg.armsOnly ? this.armBones() : []) this.untwisted.push({ bone, p: bone.position.clone(), q: bone.quaternion.clone() });
+    if (this.logical === "recoil") {
+      this.gripWeight = this.gripBlend = 0;
+      return this.releaseArms(dt);
+    }
     this.releaseT = 0;
     const [right, left, fore, arm] = ["RightHand", "LeftHand", "LeftForeArm", "LeftArm"].map((n) => this.bones.get(n));
     let grip: THREE.Vector3 | null = null;
@@ -1022,14 +1132,26 @@ export class SkinnedCharacter implements Fighter {
     if (right && left && fore && arm) {
       this.rig.root.updateMatrixWorld(true);
       const gap = left.getWorldPosition(new THREE.Vector3()).sub(right.getWorldPosition(new THREE.Vector3()));
-      weight = THREE.MathUtils.clamp((0.35 - gap.length()) / 0.12, 0, 1) * THREE.MathUtils.clamp(1 - this.stow * 4, 0, 1);
-      if (weight) grip = gap.applyQuaternion(right.getWorldQuaternion(new THREE.Quaternion()).invert());
+      weight = THREE.MathUtils.clamp((0.35 - gap.length()) / 0.12, 0, 1) * THREE.MathUtils.clamp(1 - this.stowNow * 4, 0, 1);
+      if (this.cfg.armsOnly) {
+        const holdsSword = /^(idle|walk|run|guard|deflect|block|attack[123C]|jumpAtk|curse|curseSurge|curseSurgeFast|deathblow|finisher)$/.test(this.logical);
+        const want = holdsSword && !this.stowWant ? 1 : 0;
+        this.gripBlend += (want - this.gripBlend) * (1 - Math.exp(-dt * 18));
+        weight = this.gripBlend * THREE.MathUtils.clamp(1 - this.stowNow * 4, 0, 1);
+      }
+      if (weight > 1e-4) grip = gap.applyQuaternion(right.getWorldQuaternion(new THREE.Quaternion()).invert());
       // The captured swings hold the off hand loosely and often beside the hilt: put it on the
       // handle itself, a fist below the sword hand.
       if (grip && this.cfg.mocap) grip.set(0, -0.095, 0).applyQuaternion(this.sockQ);
     }
-    this.applyAssist(dt);
-    this.applyGuard();
+    if (this.cinematic) {
+      grip = null;
+      this.gripBlend = weight = 0;
+    } else {
+      this.applyAssist(dt);
+      this.applyGuard();
+    }
+    if (grip && this.cfg.armsOnly) this.updateGripRoll(dt);
     this.gripWeight = grip ? weight : 0;
     if (grip) {
       this.gripLocal.copy(grip);
@@ -1041,64 +1163,23 @@ export class SkinnedCharacter implements Fighter {
     this.lastSocket.q.copy(this.swordSocket.quaternion);
   }
 
-  private sprintW = 0;
-
-  /**
-   * Sprinting carries the blade the shinobi way: trunk pitched forward, sword hand low behind the
-   * hip with the edge trailing, free arm swept back. Laid over the run clip; the legs stay its own.
-   * Changed bones go on the `untwisted` list so the next step starts from the clip pose again.
-   */
-  private applySprint(dt: number): void {
-    this.sprintW += ((this.logical === "run" ? 1 : 0) - this.sprintW) * (1 - Math.exp(-dt * 10));
-    const w = this.sprintW * (1 - this.stowWant);
-    if (w < 0.01) return;
-    const g = (n: string) => this.bones.get(n);
-    const fwd = new THREE.Vector3(Math.sin(this.rig.yaw), 0, Math.cos(this.rig.yaw));
-    const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
-    const aim = (f: number, r: number, u: number) => new THREE.Vector3().addScaledVector(fwd, f).addScaledVector(right, r).setY(u).normalize();
-    const turn = (b: THREE.Bone, delta: THREE.Quaternion) => {
-      this.untwisted.push({ bone: b, p: b.position.clone(), q: b.quaternion.clone() });
-      turnBone(b, _gq.identity().slerp(delta, w));
-    };
-    this.rig.root.updateMatrixWorld(true);
-    const lean = (name: string, angle: number) => {
-      const b = g(name);
-      if (b) turn(b, new THREE.Quaternion().setFromAxisAngle(right, -angle));
-    };
-    lean("Spine1", 0.2);
-    lean("Spine2", 0.14);
-    lean("Head", -0.26);
-    const point = (name: string, child: string, dir: THREE.Vector3) => {
-      const b = g(name);
-      const c = g(child);
-      if (!b || !c) return;
-      b.updateWorldMatrix(true, true);
-      const now = c.getWorldPosition(new THREE.Vector3()).sub(b.getWorldPosition(new THREE.Vector3())).normalize();
-      turn(b, new THREE.Quaternion().setFromUnitVectors(now, dir));
-    };
-    point("RightArm", "RightForeArm", aim(-0.55, 0.5, -0.65));
-    point("RightForeArm", "RightHand", aim(-0.8, 0.3, -0.45));
-    point("LeftArm", "LeftForeArm", aim(-0.6, -0.4, -0.65));
-    point("LeftForeArm", "LeftHand", aim(-0.85, -0.2, -0.4));
-    const hand = g("RightHand");
-    if (!hand) return;
-    hand.updateWorldMatrix(true, true);
-    this.swordSocket.updateWorldMatrix(true, false);
-    const d = this.cfg.sword;
-    const hilt = new THREE.Vector3(0, d.tsuba, 0).applyMatrix4(this.swordSocket.matrixWorld);
-    const blade = new THREE.Vector3(0, d.tsuba + d.blade, 0).applyMatrix4(this.swordSocket.matrixWorld).sub(hilt).normalize();
-    turn(hand, new THREE.Quaternion().setFromUnitVectors(blade, aim(-0.9, 0.34, -0.22)));
-  }
-
   private releaseT = 0;
   private wrists: ReturnType<typeof findWrists> = [];
   private readonly gripLocal = new THREE.Vector3();
   private gripWeight = 0;
+  private gripBlend = 0;
+  private gripCalibrated = false;
+  private readonly gripRotation = new THREE.Quaternion();
+  private readonly gripPalm = new THREE.Vector3();
+  private readonly gripBasis = new THREE.Quaternion();
+  private gripRoll = 0;
   /** 0 the sword is in the hand, 1 it is in the scabbard; moves towards `stowWant`. */
-  private stow = 0;
+  private stowNow = 0;
+  get stow(): number {
+    return this.stowNow;
+  }
   private stowWant = 0;
   private stowMoved = false;
-  private blade: THREE.Object3D[] | null = null;
   private eased: { bone: THREE.Bone; q: THREE.Quaternion }[] = [];
   private readonly lastArms: THREE.Quaternion[] = [];
   private readonly lastSocket = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
@@ -1123,19 +1204,78 @@ export class SkinnedCharacter implements Fighter {
     this.swordSocket.quaternion.slerpQuaternions(this.lastSocket.q, this.sockQ, k);
   }
 
+  /** A cylindrical handle permits palm swivel: choose a reachable neutral-wrist orientation. */
+  private updateGripRoll(dt: number): void {
+    if (!this.gripCalibrated || dt <= 0) return;
+    const arm = this.bones.get("LeftArm"), fore = this.bones.get("LeftForeArm"), hand = this.bones.get("LeftHand");
+    const rest = this.wrists.find(w => w.hand === hand)?.rest;
+    if (!arm || !fore || !hand || !rest) return;
+    this.rig.root.updateMatrixWorld(true);
+    const a = arm.getWorldPosition(new THREE.Vector3()), b = fore.getWorldPosition(new THREE.Vector3()), c = hand.getWorldPosition(new THREE.Vector3());
+    const l1 = a.distanceTo(b), l2 = b.distanceTo(c);
+    const sword = this.swordSocket.getWorldQuaternion(new THREE.Quaternion());
+    const palm = new THREE.Vector3(0, -0.095, 0).applyMatrix4(this.swordSocket.matrixWorld);
+    let best = this.gripRoll, bestScore = Infinity;
+    for (let i = -12; i <= 12; i++) {
+      const roll = this.gripRoll + i * Math.PI / 12;
+      const wanted = sword.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), roll).multiply(this.gripBasis));
+      const axis = palm.clone().sub(this.gripPalm.clone().applyQuaternion(wanted)).sub(a);
+      const distance = Math.max(1e-5, axis.length());
+      const reach = THREE.MathUtils.clamp(distance, Math.abs(l1 - l2) + 1e-5, l1 + l2 - 1e-5);
+      const cone = Math.acos(THREE.MathUtils.clamp((reach * reach + l2 * l2 - l1 * l1) / (2 * reach * l2), -1, 1));
+      const direction = hand.position.clone().normalize().applyQuaternion(wanted.clone().multiply(rest.clone().invert()));
+      const bend = Math.abs(direction.angleTo(axis.normalize()) - cone);
+      const cost = bend * bend * 3 + Math.max(0, distance - reach) ** 2 * 100 + (roll - this.gripRoll) ** 2 * 0.025;
+      if (cost < bestScore) { bestScore = cost; best = roll; }
+    }
+    this.gripRoll += THREE.MathUtils.clamp(best - this.gripRoll, -dt * 8, dt * 8);
+    this.gripRotation.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.gripRoll).multiply(this.gripBasis);
+  }
+
   private keepGrip(grip: THREE.Vector3, weight: number): void {
     const [right, left, fore, arm] = ["RightHand", "LeftHand", "LeftForeArm", "LeftArm"].map((n) => this.bones.get(n));
     this.rig.root.updateMatrixWorld(true);
-    const goal = grip.applyQuaternion(right!.getWorldQuaternion(new THREE.Quaternion())).add(right!.getWorldPosition(new THREE.Vector3()));
     const at = new THREE.Vector3();
-    goal.lerp(left!.getWorldPosition(at), 1 - weight);
-    // CCD: elbow, then shoulder.
-    for (let it = 0; it < 8; it++)
-      for (const b of [fore!, arm!]) {
-        const pivot = b.getWorldPosition(new THREE.Vector3());
-        const from = left!.getWorldPosition(at).sub(pivot).normalize();
-        turnBone(b, new THREE.Quaternion().setFromUnitVectors(from, goal.clone().sub(pivot).normalize()));
+    const goal = grip.applyQuaternion(right!.getWorldQuaternion(new THREE.Quaternion())).add(right!.getWorldPosition(new THREE.Vector3()));
+    if (this.cfg.armsOnly) {
+      const before = left!.getWorldQuaternion(new THREE.Quaternion());
+      const wanted = this.gripCalibrated
+        ? this.swordSocket.getWorldQuaternion(new THREE.Quaternion()).multiply(this.gripRotation)
+        : before.clone();
+      if (this.gripCalibrated) {
+        // Anchor the modeled palm to the actual handle, including blade-assist socket motion.
+        goal.set(0, -0.095, 0).applyMatrix4(this.swordSocket.matrixWorld)
+          .sub(this.gripPalm.clone().applyQuaternion(wanted));
       }
+      goal.lerp(left!.getWorldPosition(at), 1 - weight);
+      const yaw = this.rig.yaw;
+      const pole = new THREE.Vector3(0.8 * Math.cos(yaw), -0.6, -0.8 * Math.sin(yaw));
+      const wrist = this.wrists.find(w => w.hand === left);
+      if (wrist && this.gripCalibrated) {
+        // Choose the elbow plane from the desired neutral wrist, rather than bending the
+        // hand backwards after a position-only arm solve.
+        const foreDirection = left!.position.clone().normalize()
+          .applyQuaternion(wanted.clone().multiply(wrist.rest.clone().invert()));
+        const length = fore!.getWorldPosition(new THREE.Vector3()).distanceTo(left!.getWorldPosition(new THREE.Vector3()));
+        const suggested = goal.clone().addScaledVector(foreDirection, -length)
+          .sub(arm!.getWorldPosition(new THREE.Vector3()));
+        if (suggested.lengthSq() > 1e-6) pole.copy(suggested);
+      }
+      reachArm(arm!, fore!, left!, goal, pole);
+      if (this.gripCalibrated) {
+        before.slerp(wanted, weight);
+        left!.quaternion.copy(left!.parent!.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(before));
+        left!.updateMatrixWorld(true);
+      }
+    } else {
+      goal.lerp(left!.getWorldPosition(at), 1 - weight);
+      for (let it = 0; it < 8; it++)
+        for (const bone of [fore!, arm!]) {
+          const pivot = bone.getWorldPosition(new THREE.Vector3());
+          const from = left!.getWorldPosition(at).sub(pivot).normalize();
+          turnBone(bone, new THREE.Quaternion().setFromUnitVectors(from, goal.clone().sub(pivot).normalize()));
+        }
+    }
   }
 
   private applyAssist(dt = 0): void {
@@ -1217,8 +1357,7 @@ export class SkinnedCharacter implements Fighter {
   }
 
   /**
-   * CCD over the sword arm (forearm, then upper arm; the left arm follows the upper arm's turn so
-   * both hands stay on the hilt) until the blade's `u0..u1` part passes through `T` (weight `w`).
+   * CCD over the sword arm (forearm, then upper arm, with a bounded spine contribution) until the blade's `u0..u1` part passes through `T` (weight `w`).
    */
   private ikChains: { arms: THREE.Bone[]; full: THREE.Bone[]; arm?: THREE.Bone; left?: THREE.Bone; trunk: Set<THREE.Bone> } | null = null;
 
@@ -1235,6 +1374,7 @@ export class SkinnedCharacter implements Fighter {
     if (!K.arm) return;
     const chain = spine ? K.full : K.arms;
     const d = this.cfg.sword;
+    const poseStart = new Map(chain.map((b) => [b, (this.untwisted.find((saved) => saved.bone === b)?.q ?? b.quaternion).clone()]));
     this.rig.root.updateMatrixWorld(true);
     for (let it = 0; it < 6; it++)
       for (const b of chain) {
@@ -1250,7 +1390,14 @@ export class SkinnedCharacter implements Fighter {
         // The trunk only leans a share of the way (and less per bone) so the arms do most of it.
         _gq.slerp(_gi, 1 - w * (K.trunk.has(b) ? 0.5 : 1));
         turnBone(b, _gq);
-        if (b === K.arm && K.left) turnBone(K.left, _gq);
+        const base = poseStart.get(b);
+        if (base && this.cfg.armsOnly) {
+          const angle = base.angleTo(b.quaternion);
+          const limit = K.trunk.has(b) ? 0.12 : b === K.arm ? 1.2 : 0.85;
+          if (angle > limit) b.quaternion.slerpQuaternions(base, b.quaternion.clone(), limit / angle);
+          b.updateMatrixWorld(true);
+        }
+        if (!this.cfg.armsOnly && b === K.arm && K.left) turnBone(K.left, _gq);
       }
   }
 
@@ -1298,6 +1445,7 @@ export class SkinnedCharacter implements Fighter {
       const b = this.bones.get(k.bone);
       if (!b) continue;
       _q.setFromAxisAngle(_ax.set(k.axis[0], k.axis[1], k.axis[2]).normalize(), k.angle * w);
+      this.untwisted.push({ bone: b, p: b.position.clone(), q: b.quaternion.clone() });
       b.quaternion.multiply(_q);
     }
   }
@@ -1307,7 +1455,8 @@ export class SkinnedCharacter implements Fighter {
   /** Idle / walk pick a locomotion clip from the local velocity. */
   private locomotion(): void {
     const calm = this.stowWant && this.clips.has(CALM.idle);
-    const L = calm ? { ...this.cfg.locomotion, ...CALM, back: CALM.walk, left: CALM.walk, right: CALM.walk, turnLeft: undefined, turnRight: undefined } : this.cfg.locomotion;
+    let L = calm ? { ...this.cfg.locomotion, ...CALM, ...CALM_SPEED, back: CALM.walk, left: CALM.walk, right: CALM.walk, turnLeft: undefined, turnRight: undefined } : this.cfg.locomotion;
+    if (this.cinematic && !calm && this.clips.has("idle__cinematic")) L = { ...L, idle: "idle__cinematic" };
     const cy = Math.cos(this.rig.yaw);
     const sy = Math.sin(this.rig.yaw);
     const fwd = this.rig.vel.x * sy + this.rig.vel.z * cy;
@@ -1326,6 +1475,11 @@ export class SkinnedCharacter implements Fighter {
         this.legsWant = c && this.clips.has(`${c}__lower`) ? `${c}__lower` : `${L.walk}__lower`;
         this.legsSpeed = Math.max(0.5, Math.min(1.6, sp / L.walkSpeed));
       }
+      return;
+    }
+    // Explicit sprint is a locomotion state too: it used to bypass the speed matching below.
+    if (this.logical === "run" && this.cur && !this.warp && !this.seq) {
+      this.cur.setEffectiveTimeScale(THREE.MathUtils.clamp(sp / L.runSpeed, 0.15, 1.8));
       return;
     }
     if (this.seq || (this.logical !== L.idle && this.logical !== "idle" && this.logical !== "walk")) return;
@@ -1501,7 +1655,7 @@ export class SkinnedCharacter implements Fighter {
       if (this.guardW() <= 0) this.guardT = -1;
     }
     this.applyArms(dt);
-    this.applySprint(dt);
+
     r.root.updateMatrixWorld(true);
     this.refresh(dt);
     const c = this.colliders;
@@ -1520,7 +1674,7 @@ export class SkinnedCharacter implements Fighter {
 
   frame(dt: number): void {
     for (const c of this.cloths) c.cloth.updateMesh();
-    if (this.stow > 0) this.trail.clear();
+    if (this.stowNow > 0) this.trail.clear();
     this.trail.update(dt, this.seenHilt, this.seenTip);
   }
 
@@ -1539,18 +1693,21 @@ export class SkinnedCharacter implements Fighter {
    */
   private easeForDrawing(): void {
     if (!this.wrists.length) return;
-    const bones = [...this.wrists.flatMap((w) => [w.hand, w.fore]), this.bones.get("LeftArm")!];
+    const bones = [...new Set([
+      ...this.wrists.flatMap((w) => [w.hand, w.fore, ...(w.rollTargets ?? []).map(t => t.bone)]),
+      this.bones.get("LeftArm")!, this.bones.get("LeftForeArm")!,
+    ])];
     bones.forEach((bone, i) => {
       this.eased[i] ??= { bone, q: new THREE.Quaternion() };
       this.eased[i].q.copy(bone.quaternion);
     });
     this.rig.root.updateMatrixWorld(true);
-    this.broaden();
+    this.bank();
     easeWrists(this.wrists);
     if (this.gripWeight) this.keepGrip(this.gripLocal.clone(), this.gripWeight);
     easeWrists(this.wrists);
     // The easing turned the hand, and the sword is its child: seat it in the scabbard again.
-    if (this.stow > 0) this.seatSword();
+    if (this.stowNow > 0) this.seatSword();
   }
 
   endRender(): void {
@@ -1582,27 +1739,16 @@ export class SkinnedCharacter implements Fighter {
     scene.add(this.trail.mesh);
   }
 
-  /**
-   * Drawn only: the captured clips come from a slighter body. Shoulders go out from the collarbone,
-   * and with the sword away the arms hang clear of the trunk and the feet stop crossing.
-   */
-  private broaden(): void {
-    const calm = this.stowWant;
+  /** Drawn only: lean into turns. */
+  private bank(): void {
     const forward = new THREE.Vector3(Math.sin(this.rig.yaw), 0, Math.cos(this.rig.yaw));
-    for (const [side, sign] of [["Left", 1], ["Right", -1]] as const) {
-      const arm = this.bones.get(`${side}Arm`);
-      const leg = this.bones.get(`${side}UpLeg`);
-      const foot = this.bones.get(`${side}Foot`);
-      if (arm) {
-        this.widened.push({ bone: arm, p: arm.position.clone(), q: arm.quaternion.clone() });
-        arm.position.multiplyScalar(SHOULDER_WIDTH);
-        if (calm) turnBone(arm, new THREE.Quaternion().setFromAxisAngle(forward, sign * ARM_OUT));
-      }
-      if (calm && leg && foot) {
-        for (const bone of [leg, foot]) this.widened.push({ bone, p: bone.position.clone(), q: bone.quaternion.clone() });
-        turnBone(leg, new THREE.Quaternion().setFromAxisAngle(forward, sign * LEG_OUT));
-        turnBone(foot, new THREE.Quaternion().setFromAxisAngle(forward, -sign * LEG_OUT));
-      }
+    // Lean into turns at speed, as a runner does.
+    const speed = Math.hypot(this.rig.vel.x, this.rig.vel.z);
+    const bank = THREE.MathUtils.clamp(-this.yawRate * speed * 0.012, -0.13, 0.13);
+    const spine = this.bones.get("Spine");
+    if (spine && Math.abs(bank) > 0.004) {
+      this.widened.push({ bone: spine, p: spine.position.clone(), q: spine.quaternion.clone() });
+      turnBone(spine, new THREE.Quaternion().setFromAxisAngle(forward, bank));
     }
   }
 
@@ -1610,8 +1756,8 @@ export class SkinnedCharacter implements Fighter {
 
   /** Put the sword away or take it out; `instant` skips the reach. */
   setSheathed(on: boolean, instant = false): void {
-    this.stowWant = on && this.wrists.length ? 1 : 0;
-    if (instant) this.stow = this.stowWant;
+    this.stowWant = on && this.saya && this.wrists.length ? 1 : 0;
+    if (instant) this.stowNow = this.stowWant;
   }
 
   get sheathed(): boolean {
@@ -1620,11 +1766,11 @@ export class SkinnedCharacter implements Fighter {
 
   /** The hand goes to the hip, the sword changes keeper there, the hand comes away. */
   private applyStow(dt: number): void {
-    if (this.stow !== this.stowWant) {
+    if (this.stowNow !== this.stowWant) {
       const step = dt / DRAW_TIME;
-      this.stow = this.stowWant ? Math.min(1, this.stow + step) : Math.max(0, this.stow - step);
+      this.stowNow = this.stowWant ? Math.min(1, this.stowNow + step) : Math.max(0, this.stowNow - step);
     }
-    if (this.stow <= 0) {
+    if (this.stowNow <= 0) {
       if (this.stowMoved) {
         this.stowMoved = false;
         this.swordSocket.position.copy(this.sockPos);
@@ -1634,7 +1780,7 @@ export class SkinnedCharacter implements Fighter {
       return;
     }
     this.stowMoved = true;
-    const reach = THREE.MathUtils.smoothstep(1 - Math.abs(this.stow * 2 - 1), 0, 1);
+    const reach = THREE.MathUtils.smoothstep(1 - Math.abs(this.stowNow * 2 - 1), 0, 1);
     const arm = this.bones.get("RightArm");
     const fore = this.bones.get("RightForeArm");
     const hand = this.bones.get("RightHand");
@@ -1661,8 +1807,8 @@ export class SkinnedCharacter implements Fighter {
   /** The sword's place when it is in the scabbard: guard at the mouth, blade running down it. */
   private sayaSeat(): { position: THREE.Vector3; quaternion: THREE.Quaternion } {
     const hips = this.bones.get("Hips")!;
-    const mouth = hips.localToWorld(SAYA_MOUTH.clone());
-    const dir = SAYA_DIR.clone().transformDirection(hips.matrixWorld);
+    const mouth = hips.localToWorld(this.saya!.mouth.clone());
+    const dir = this.saya!.dir.clone().transformDirection(hips.matrixWorld);
     return {
       position: mouth.addScaledVector(dir, -this.cfg.sword.tsuba),
       quaternion: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir),
@@ -1676,30 +1822,19 @@ export class SkinnedCharacter implements Fighter {
     socket.position.copy(this.sockPos);
     socket.quaternion.copy(this.sockQ);
     socket.updateWorldMatrix(false, false);
-    const k = THREE.MathUtils.smoothstep(this.stow, 0.38, 0.62);
+    const k = THREE.MathUtils.smoothstep(this.stowNow, 0.38, 0.62);
     const seat = this.sayaSeat();
     const position = socket.getWorldPosition(new THREE.Vector3()).lerp(seat.position, k);
     const quaternion = socket.getWorldQuaternion(new THREE.Quaternion()).slerp(seat.quaternion, k);
     socket.position.copy(parent.worldToLocal(position));
     socket.quaternion.copy(parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(quaternion));
     socket.updateMatrixWorld(true);
-    this.showSteel(this.stow < 0.62);
+    this.showSteel(this.stowNow < 0.62);
   }
 
-  /** The blade itself is hidden once it is inside the scabbard; hilt and guard stay. */
+  /** Once home, the drawn sword gives way to the one painted at his belt. */
   private showSteel(on: boolean): void {
-    this.blade ??= (() => {
-      const found: THREE.Object3D[] = [];
-      this.swordSocket.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        mesh.geometry.computeBoundingBox();
-        const box = mesh.geometry.boundingBox!;
-        if (box.min.y > this.cfg.sword.tsuba - 0.03 && box.max.y > this.cfg.sword.tsuba + 0.3) found.push(mesh);
-      });
-      return found;
-    })();
-    for (const o of this.blade) o.visible = on;
+    for (const o of this.swordSocket.children) o.visible = on;
   }
 
   /** Cutscene close-ups put the blade away: at that range it crosses the frame as a pale bar. */
@@ -1761,6 +1896,7 @@ export class SkinnedCharacter implements Fighter {
 
   /** Debug scrub: pose `clip` at clip time `t` (seconds), gameplay untouched. */
   scrub(clip: string, t: number): void {
+    this.undoTwist();
     this.seq = null;
     this.warp = null;
     this.logical = clip;
@@ -1884,4 +2020,30 @@ function turnBone(b: THREE.Bone, q: THREE.Quaternion): void {
   const bw = b.getWorldQuaternion(_gbq);
   b.quaternion.copy(pw.invert().multiply(q).multiply(bw));
   b.updateMatrixWorld(true);
+}
+
+/** Two-bone arm reach preserves the elbow plane and avoids locking or reversing the elbow. */
+function reachArm(arm: THREE.Bone, fore: THREE.Bone, hand: THREE.Bone, goal: THREE.Vector3, pole?: THREE.Vector3): void {
+  const a = arm.getWorldPosition(new THREE.Vector3());
+  const b = fore.getWorldPosition(new THREE.Vector3());
+  const c = hand.getWorldPosition(new THREE.Vector3());
+  const upper = a.distanceTo(b), lower = b.distanceTo(c);
+  if (Math.min(upper, lower) < 1e-6) return;
+  const axis = goal.clone().sub(a);
+  if (axis.lengthSq() < 1e-10) return;
+  const d = THREE.MathUtils.clamp(axis.length(), Math.abs(upper - lower) + 0.01 * Math.min(upper, lower), (upper + lower) * 0.97);
+  axis.normalize();
+  const bend = pole?.clone() ?? b.clone().sub(a);
+  bend.addScaledVector(axis, -bend.dot(axis));
+  if (bend.lengthSq() < 1e-8) {
+    bend.set(0, -1, 0).addScaledVector(axis, axis.y);
+    if (bend.lengthSq() < 1e-8) bend.set(1, 0, 0).addScaledVector(axis, -axis.x);
+  }
+  bend.normalize();
+  const x = (upper * upper + d * d - lower * lower) / (2 * d);
+  const elbow = a.clone().addScaledVector(axis, x).addScaledVector(bend, Math.sqrt(Math.max(0, upper * upper - x * x)));
+  const wrist = a.clone().addScaledVector(axis, d);
+  turnBone(arm, new THREE.Quaternion().setFromUnitVectors(b.sub(a).normalize(), elbow.clone().sub(a).normalize()));
+  const moved = hand.getWorldPosition(new THREE.Vector3());
+  turnBone(fore, new THREE.Quaternion().setFromUnitVectors(moved.sub(elbow).normalize(), wrist.sub(elbow).normalize()));
 }

@@ -15,6 +15,7 @@ interface Wrist {
   rest: THREE.Quaternion;
   /** The forearm's own long axis, in its frame (also the hand's parent frame). */
   axis: THREE.Vector3;
+  rollTargets?: { bone: THREE.Bone; fraction: number }[];
 }
 
 const _delta = new THREE.Quaternion();
@@ -27,27 +28,33 @@ const _one = new THREE.Quaternion();
 export function findWrists(bones: Map<string, THREE.Bone>): Wrist[] {
   return ["Right", "Left"].flatMap((side) => {
     const hand = bones.get(`${side}Hand`);
-    const fore = bones.get(`${side}ForeArm`);
+    // The distal twist control shares the hand frame and owns the distal forearm skin.
+    const fore = bones.get(`${side}ForeArmTwist3`) ?? bones.get(`${side}ForeArm`);
     if (!hand || !fore) return [];
-    return [{ hand, fore, rest: hand.quaternion.clone(), axis: hand.position.clone().normalize() }];
+    const rollTargets = [1, 2, 3].flatMap(i => { const bone = bones.get(`${side}ForeArmTwist${i}`); return bone ? [{bone, fraction: i / 3}] : []; });
+    return [{ hand, fore, rollTargets, rest: hand.quaternion.clone(), axis: hand.position.clone().normalize() }];
   });
 }
 
 export function easeWrists(wrists: Wrist[]): void {
-  for (const { hand, fore, rest, axis } of wrists) {
-    // Rotation away from rest, seen from the forearm: swing * twist (twist about the forearm).
+  for (const { hand, fore, rest, axis, rollTargets } of wrists) {
+    // Rotation away from rest, seen from the forearm: twist * swing (twist about the forearm).
     _delta.copy(hand.quaternion).multiply(_move.copy(rest).invert());
     if (_delta.w < 0) _delta.set(-_delta.x, -_delta.y, -_delta.z, -_delta.w);
     const along = _delta.x * axis.x + _delta.y * axis.y + _delta.z * axis.z;
     _twist.set(axis.x * along, axis.y * along, axis.z * along, _delta.w).normalize();
-    _swing.copy(_delta).multiply(_move.copy(_twist).invert());
+    // Put axial roll first so moving it into the parent preserves the hand's world pose.
+    // swing * twist followed by a parent twist does not commute and turns the blade sideways.
+    _swing.copy(_twist).invert().multiply(_delta);
     const roll = 2 * Math.atan2(along, _delta.w);
     const kept = THREE.MathUtils.clamp(roll, -ROLL, ROLL);
     const bend = 2 * Math.acos(Math.min(1, Math.abs(_swing.w)));
     if (kept === roll && bend <= BEND) continue;
     if (bend > BEND) _swing.slerpQuaternions(_one, _swing, BEND / bend);
-    fore.quaternion.multiply(_move.setFromAxisAngle(axis, roll - kept));
-    hand.quaternion.copy(_swing).multiply(_twist.setFromAxisAngle(axis, kept)).multiply(rest);
+    for (const target of rollTargets?.length ? rollTargets : [{bone: fore, fraction: 1}]) {
+      target.bone.quaternion.multiply(_move.setFromAxisAngle(axis, (roll - kept) * target.fraction));
+    }
+    hand.quaternion.copy(_twist.setFromAxisAngle(axis, kept)).multiply(_swing).multiply(rest);
     fore.updateMatrixWorld(true);
   }
 }

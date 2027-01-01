@@ -12,7 +12,7 @@ export async function launch({ width = 1600, height = 900 } = {}) {
     channel: "chromium",
     headless: true,
     args: [
-      process.platform === "linux" ? "--use-angle=gl" : "--use-angle=d3d11",
+      process.platform === "linux" ? "--use-angle=gl-egl" : "--use-angle=d3d11",
       "--use-gl=angle",
       "--enable-gpu",
       "--enable-gpu-rasterization",
@@ -30,8 +30,13 @@ export async function launch({ width = 1600, height = 900 } = {}) {
   });
   page.on("pageerror", (e) => errors.push(`page: ${e.message}`));
   page.on("crash", () => console.log("!! page crashed"));
-  await page.goto(URL, { waitUntil: "load" });
-  await page.waitForFunction(() => window.__duel && window.__duel.ready, null, { timeout: 60000 });
+  try {
+    await page.goto(URL, { waitUntil: "load" });
+    await page.waitForFunction(() => window.__duel && window.__duel.ready, null, { timeout: 120000 });
+  } catch (error) {
+    await browser.close();
+    throw new Error(`${error.message}\n${errors.slice(-8).join("\n")}`);
+  }
   const renderer = await page.evaluate(() => window.__duel.stats().renderer);
   if (/swiftshader|llvmpipe|basic render|software/i.test(renderer)) {
     await browser.close();
